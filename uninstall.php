@@ -1,0 +1,99 @@
+<?php
+/**
+ * Uninstall handler for Aopy for WooCommerce.
+ *
+ * Runs ONLY on delete (not deactivate). WordPress loads this file
+ * automatically when the plugin is removed, so it must never assume the
+ * plugin's own classes are loaded -- nothing here calls into includes/.
+ *
+ * WHAT IS DELETED: every option this plugin writes, including the stored `rk_`
+ * REST key and the cached `tk_` public key. Leaving a credential behind in
+ * wp_options after a merchant has explicitly removed the plugin is the actual
+ * hazard here -- a later database export, migration, or site clone would carry
+ * a live key for an account the merchant believes is disconnected.
+ *
+ * THE LIST IS DUPLICATED HERE ON PURPOSE. This file must never load the
+ * plugin's classes (see above), so it cannot read the OPTION_ constants that
+ * name these rows. A new option added anywhere in includes/ has to be added
+ * here by hand -- which is exactly why they are grouped and commented by owner
+ * rather than listed flat.
+ *
+ * WHAT IS DELIBERATELY NOT DELETED: the `_aopy_tracking_sent` order meta flag.
+ * That flag is this plugin's idempotency record -- it is what stops one order
+ * being reported to Aopy twice. Deleting it would mean that if the merchant
+ * ever reinstalls, previously-reported orders look unreported, and any
+ * backfill would double-count real conversions into their ad accounts.
+ * Order meta also belongs to the merchant's own commerce records, not to us.
+ * Aopy-side data is not touched either -- this file runs on the WordPress
+ * server and has no authority over a remote account; the readme points
+ * merchants at their Aopy account for that.
+ *
+ * @package Aopy_For_WooCommerce
+ */
+
+// Guard: WordPress defines this only during a genuine uninstall. Without it,
+// a direct request to this file would wipe live settings.
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+	exit;
+}
+
+// STOP QUEUED WORK BEFORE DELETING THE OPTIONS THAT DRIVE IT (I10,
+// 2026-09-07). Action Scheduler stores its queue in its own tables, entirely
+// independent of wp_options -- deleting the options above never touches it.
+// Left alone, the daily aopy_plugin_heartbeat recurring action, and any
+// aopy_retry_order_send / aopy_retry_refund_send chain still in flight, keep
+// firing into a plugin that no longer has any classes loaded to catch the
+// hook, forever (and survive a later reinstall). Names are hardcoded rather
+// than read from class constants for the same reason the option list above
+// is: this file must never load includes/.
+if ( function_exists( 'as_unschedule_all_actions' ) ) {
+	as_unschedule_all_actions( 'aopy_plugin_heartbeat', array(), 'aopy' );
+	as_unschedule_all_actions( 'aopy_retry_order_send', array(), 'aopy' );
+	as_unschedule_all_actions( 'aopy_retry_refund_send', array(), 'aopy' );
+}
+
+$aopy_options = array(
+	// Merchant-entered settings (class-cdm-settings.php).
+	'aopy_rest_key',
+	'aopy_api_base_url',
+	'aopy_tracking_enabled',
+	// Checkout opt-in (class-cdm-optin.php).
+	'aopy_checkout_optin_enabled',
+	'aopy_checkout_optin_label',
+	// Send diagnostics (class-cdm-api-client.php).
+	'aopy_last_send_ok_at',
+	'aopy_last_send_error',
+	// Heartbeat state, including the cached public tracking key
+	// (class-cdm-heartbeat.php).
+	'aopy_public_key',
+	'aopy_consent_mode',
+	'aopy_app_base_url',
+	'aopy_integration_linked',
+	'aopy_last_heartbeat_at',
+	'aopy_site_url_mismatch',
+	'aopy_heartbeat_due',
+);
+
+foreach ( $aopy_options as $aopy_option ) {
+	delete_option( $aopy_option );
+}
+
+// Multisite: options are per-site, so a network-wide delete must clear each
+// site's copy. get_sites() exists on single-site installs too but returns an
+// empty result, so this is safe either way.
+if ( is_multisite() ) {
+	$aopy_site_ids = get_sites(
+		array(
+			'fields' => 'ids',
+			'number' => 0,
+		)
+	);
+
+	foreach ( $aopy_site_ids as $aopy_site_id ) {
+		switch_to_blog( $aopy_site_id );
+		foreach ( $aopy_options as $aopy_option ) {
+			delete_option( $aopy_option );
+		}
+		restore_current_blog();
+	}
+}

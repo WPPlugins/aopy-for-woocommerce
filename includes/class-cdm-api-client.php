@@ -56,7 +56,14 @@ class Aopy_Api_Client {
 	 */
 	const OK_TIMESTAMP_THROTTLE_SECONDS = 60;
 
-	private static function base_url() {
+	/**
+	 * PUBLIC (not private) so Aopy_Connect can mint the one-click `connect/plugin`
+	 * URL against the same origin every outbound call already uses -- the
+	 * connect flow must never invent a second source for this value.
+	 *
+	 * @return string
+	 */
+	public static function base_url() {
 		$url = get_option( 'aopy_api_base_url', self::DEFAULT_BASE_URL );
 		$url = is_string( $url ) && '' !== trim( $url ) ? trim( $url ) : self::DEFAULT_BASE_URL;
 		return rtrim( $url, '/' );

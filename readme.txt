@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.1
-Stable tag: 1.5.4
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -99,6 +99,9 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.6.0 =
+* Added: one-click "Connect to Aopy". Press the button, approve this store in Aopy, and your REST key is delivered automatically -- nothing to copy or paste. The manual key field still works and now lives under "Advanced" for anyone who prefers it, or whose site cannot reach Aopy directly.
 
 = 1.5.4 =
 * Fixed: the price-drop button's JavaScript is now enqueued through WordPress instead of being printed inline on the product page.

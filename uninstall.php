@@ -57,6 +57,12 @@ $aopy_options = array(
 	'aopy_rest_key',
 	'aopy_api_base_url',
 	'aopy_tracking_enabled',
+	// One-click connect: the pending { nonce, created_at } state
+	// (class-cdm-connect.php). Never holds a credential itself -- the nonce
+	// is single-use and short-lived -- but it is this plugin's own option
+	// all the same.
+	'aopy_connect_state',
+	'aopy_connected_org',
 	// Checkout opt-in (class-cdm-optin.php).
 	'aopy_checkout_optin_enabled',
 	'aopy_checkout_optin_label',

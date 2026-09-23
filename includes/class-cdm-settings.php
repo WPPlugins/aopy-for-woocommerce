@@ -91,7 +91,9 @@ class Aopy_Settings {
 			'.aopy-table{max-width:900px}' .
 			'.aopy-form{margin:1em 0 2em}' .
 			'.aopy-form-tight{margin:0 0 2em}' .
-			'.aopy-row-label{width:30%}'
+			'.aopy-row-label{width:30%}' .
+			'.aopy-manual-key{margin:1.5em 0}' .
+			'.aopy-manual-key summary{cursor:pointer}'
 		);
 	}
 
@@ -205,6 +207,38 @@ class Aopy_Settings {
 	}
 
 	/**
+	 * Reads the one-click connect outcome from the query string
+	 * Aopy_Connect::maybe_claim_code() redirects back with, and returns a
+	 * single plain notice -- never the raw `aopy_reason` code, which is
+	 * URL plumbing, not something a merchant should have to parse.
+	 *
+	 * @return array{status:string,message:string}|null
+	 */
+	private static function connect_result_notice() {
+		if ( ! isset( $_GET['aopy_connected'] ) ) {
+			return null;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only render; picks between two fixed strings, nothing is written.
+		$connected = sanitize_key( wp_unslash( $_GET['aopy_connected'] ) );
+
+		if ( '1' === $connected ) {
+			$org = (string) get_option( 'aopy_connected_org', '' );
+			return array(
+				'status'  => 'success',
+				'message' => '' !== $org
+					/* translators: %s: the Aopy workspace name. */
+					? sprintf( __( 'Connected to %s. Aopy starts receiving data from this site within a minute.', 'aopy-for-woocommerce' ), $org )
+					: __( 'Connected. Aopy starts receiving data from this site within a minute.', 'aopy-for-woocommerce' ),
+			);
+		}
+
+		return array(
+			'status'  => 'error',
+			'message' => __( "Connecting didn't finish. Press Connect to Aopy again.", 'aopy-for-woocommerce' ),
+		);
+	}
+
+	/**
 	 * Runs the connection test and hands the outcome back to the settings page.
 	 *
 	 * Nonce + capability, in that order, before anything leaves the server: this
@@ -251,7 +285,7 @@ class Aopy_Settings {
 			return get_option( 'aopy_rest_key', '' );
 		}
 
-		if ( 0 !== strpos( $value, 'rk_' ) ) {
+		if ( ! self::is_valid_rest_key_format( $value ) ) {
 			add_settings_error(
 				'aopy_rest_key',
 				'aopy_rest_key_invalid',
@@ -260,6 +294,20 @@ class Aopy_Settings {
 			return get_option( 'aopy_rest_key', '' );
 		}
 		return $value;
+	}
+
+	/**
+	 * THE ONE RULE a pasted-or-delivered REST key must satisfy, shared between
+	 * this form's own sanitize_rest_key() and Aopy_Connect's REST handler
+	 * (class-cdm-connect.php) -- a key that arrives over the one-click connect
+	 * callback is held to exactly the same bar as one a merchant types in by
+	 * hand, never a looser one.
+	 *
+	 * @param mixed $value
+	 * @return bool
+	 */
+	public static function is_valid_rest_key_format( $value ) {
+		return is_string( $value ) && strlen( $value ) > 3 && 0 === strpos( $value, 'rk_' );
 	}
 
 	public static function render_page() {
@@ -303,6 +351,22 @@ class Aopy_Settings {
 				<?php esc_html_e( 'Sends order, cart and refund events to your Aopy account directly from your server -- no browser JavaScript required, and nothing an ad blocker can stop.', 'aopy-for-woocommerce' ); ?>
 			</p>
 
+			<p>
+				<a href="<?php echo esc_url( Aopy_Connect::connect_url() ); ?>" class="button button-primary">
+					<?php echo esc_html( $configured ? __( 'Reconnect to Aopy', 'aopy-for-woocommerce' ) : __( 'Connect to Aopy', 'aopy-for-woocommerce' ) ); ?>
+				</a>
+			</p>
+			<p class="description">
+				<?php esc_html_e( 'We open Aopy, you approve this store, and the key is delivered automatically. Nothing to copy.', 'aopy-for-woocommerce' ); ?>
+			</p>
+
+			<?php $connect_result = self::connect_result_notice(); ?>
+			<?php if ( null !== $connect_result ) : ?>
+				<div class="notice notice-<?php echo esc_attr( $connect_result['status'] ); ?> inline">
+					<p><?php echo esc_html( $connect_result['message'] ); ?></p>
+				</div>
+			<?php endif; ?>
+
 			<?php if ( is_array( $test_result ) ) : ?>
 				<div class="notice notice-<?php echo esc_attr( ! empty( $test_result['ok'] ) ? 'success' : 'error' ); ?> inline">
 					<p>
@@ -324,7 +388,7 @@ class Aopy_Settings {
 				</p></div>
 			<?php else : ?>
 				<div class="notice notice-warning inline"><p>
-					<?php esc_html_e( 'No REST key configured yet -- nothing is sent until you paste one below.', 'aopy-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Not connected yet. Press Connect to Aopy above; nothing is sent until then.', 'aopy-for-woocommerce' ); ?>
 				</p></div>
 			<?php endif; ?>
 
@@ -350,33 +414,40 @@ class Aopy_Settings {
 
 			<form method="post" action="options.php">
 				<?php settings_fields( self::OPTION_GROUP ); ?>
+
+				<details class="aopy-manual-key">
+					<summary><?php esc_html_e( 'Advanced: connect manually with a REST key (for developers)', 'aopy-for-woocommerce' ); ?></summary>
+					<table class="form-table" role="presentation">
+						<tr>
+							<th scope="row"><label for="aopy_rest_key"><?php esc_html_e( 'Aopy REST Key', 'aopy-for-woocommerce' ); ?></label></th>
+							<td>
+								<?php
+								/*
+								 * The stored key is NEVER echoed back into the page.
+								 * type="password" only masks it VISUALLY -- the value
+								 * still sits in the rendered HTML, readable from
+								 * view-source or any browser extension with page
+								 * access. Proven on a real WordPress 2026-08-12: the
+								 * previous markup put the live rk_ secret in the DOM.
+								 * Instead we render an empty field plus a masked hint,
+								 * and sanitize_rest_key() treats an empty submit as
+								 * "keep the existing key" so saving other settings
+								 * cannot wipe it.
+								 */
+								$cdm_stored_key = (string) get_option( 'aopy_rest_key', '' );
+								$cdm_key_hint   = '' === $cdm_stored_key
+									? __( 'rk_...', 'aopy-for-woocommerce' )
+									/* translators: %s: last 4 characters of the saved key. */
+									: sprintf( __( 'Saved key ending %s -- leave blank to keep it', 'aopy-for-woocommerce' ), substr( $cdm_stored_key, -4 ) );
+								?>
+								<input type="password" id="aopy_rest_key" name="aopy_rest_key" class="regular-text" value="" autocomplete="off" placeholder="<?php echo esc_attr( $cdm_key_hint ); ?>" />
+								<p class="description"><?php esc_html_e( 'Only needed when this site cannot reach Aopy over HTTPS, or the plugin was installed with no Aopy session open. Find it in your Aopy dashboard under Integrations > WooCommerce, on the same card you downloaded this plugin from.', 'aopy-for-woocommerce' ); ?></p>
+							</td>
+						</tr>
+					</table>
+				</details>
+
 				<table class="form-table" role="presentation">
-					<tr>
-						<th scope="row"><label for="aopy_rest_key"><?php esc_html_e( 'Aopy REST Key', 'aopy-for-woocommerce' ); ?></label></th>
-						<td>
-							<?php
-							/*
-							 * The stored key is NEVER echoed back into the page.
-							 * type="password" only masks it VISUALLY -- the value
-							 * still sits in the rendered HTML, readable from
-							 * view-source or any browser extension with page
-							 * access. Proven on a real WordPress 2026-08-12: the
-							 * previous markup put the live rk_ secret in the DOM.
-							 * Instead we render an empty field plus a masked hint,
-							 * and sanitize_rest_key() treats an empty submit as
-							 * "keep the existing key" so saving other settings
-							 * cannot wipe it.
-							 */
-							$cdm_stored_key = (string) get_option( 'aopy_rest_key', '' );
-							$cdm_key_hint   = '' === $cdm_stored_key
-								? __( 'rk_...', 'aopy-for-woocommerce' )
-								/* translators: %s: last 4 characters of the saved key. */
-								: sprintf( __( 'Saved key ending %s -- leave blank to keep it', 'aopy-for-woocommerce' ), substr( $cdm_stored_key, -4 ) );
-							?>
-							<input type="password" id="aopy_rest_key" name="aopy_rest_key" class="regular-text" value="" autocomplete="off" placeholder="<?php echo esc_attr( $cdm_key_hint ); ?>" />
-							<p class="description"><?php esc_html_e( 'Find this in your Aopy dashboard under Integrations > WooCommerce, on the same card you downloaded this plugin from.', 'aopy-for-woocommerce' ); ?></p>
-						</td>
-					</tr>
 					<tr>
 						<th scope="row"><label for="aopy_api_base_url"><?php esc_html_e( 'Aopy API URL', 'aopy-for-woocommerce' ); ?></label></th>
 						<td>

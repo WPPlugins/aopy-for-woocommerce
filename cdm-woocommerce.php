@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aopy for WooCommerce
  * Description: Connects your WooCommerce store to Aopy (aopy.com) for email marketing, abandoned-cart recovery and automation. Adds a checkout newsletter opt-in and one-click cart-recovery links, and reports orders and refunds server-side. GDPR-aware via the WP Consent API.
- * Version: 1.5.4
+ * Version: 1.6.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -108,7 +108,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AOPY_WOOCOMMERCE_VERSION', '1.5.4' );
+define( 'AOPY_WOOCOMMERCE_VERSION', '1.6.0' );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_FILE', __FILE__ );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -154,6 +154,7 @@ add_action(
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-optin.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-heartbeat.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-settings.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-connect.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-retry.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-order-tracker.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-cart-tracker.php';
@@ -171,6 +172,7 @@ add_action(
 		// automatically once the listing at slug `aopy` exists.
 
 		Aopy_Settings::init();
+		Aopy_Connect::init();
 		Aopy_Attribution::init();
 		Aopy_Retry::init();
 		Aopy_Order_Tracker::init();

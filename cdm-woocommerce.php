@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aopy for WooCommerce
  * Description: Connects your WooCommerce store to Aopy (aopy.com) for email marketing, abandoned-cart recovery and automation. Adds a checkout newsletter opt-in and one-click cart-recovery links, and reports orders and refunds server-side. GDPR-aware via the WP Consent API.
- * Version: 1.6.0
+ * Version: 1.7.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -108,7 +108,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AOPY_WOOCOMMERCE_VERSION', '1.6.0' );
+define( 'AOPY_WOOCOMMERCE_VERSION', '1.7.1' );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_FILE', __FILE__ );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -151,6 +151,7 @@ add_action(
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-consent.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-attribution.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-api-client.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-send-queue.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-optin.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-heartbeat.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-settings.php';
@@ -160,6 +161,8 @@ add_action(
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-cart-tracker.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-refund-tracker.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-tracker-script.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-cache-compat.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-identity.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-popups.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-price-watch.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-deep-links.php';
@@ -174,6 +177,7 @@ add_action(
 		Aopy_Settings::init();
 		Aopy_Connect::init();
 		Aopy_Attribution::init();
+		Aopy_Send_Queue::init();
 		Aopy_Retry::init();
 		Aopy_Order_Tracker::init();
 		Aopy_Cart_Tracker::init();
@@ -181,6 +185,8 @@ add_action(
 		Aopy_Optin::init();
 		Aopy_Heartbeat::init();
 		Aopy_Tracker_Script::init();
+		Aopy_Cache_Compat::init();
+		Aopy_Identity::init();
 		Aopy_Popups::init();
 		Aopy_Price_Watch::init();
 		Aopy_Deep_Links::init();

@@ -66,6 +66,31 @@ class Aopy_Retry {
 	}
 
 	/**
+	 * Queues the FIRST attempt of an order's conversion (R3-9, 1.6.1) on the
+	 * same hook the retry chain uses, as attempt 0, so a failure advances the
+	 * existing ladder. The three payment hooks for one order collapse onto one
+	 * pending action.
+	 *
+	 * Without Action Scheduler the send runs inline, as it did before 1.6.1:
+	 * with no scheduler there is no retry either, and a paid order that is
+	 * never reported is a lost conversion, which is worse than a slow payment
+	 * callback.
+	 *
+	 * @param WC_Order $order
+	 */
+	public static function enqueue_order_send( $order ) {
+		if ( ! function_exists( 'as_enqueue_async_action' ) ) {
+			Aopy_Order_Tracker::send_conversion( $order );
+			return;
+		}
+		$args = array( (int) $order->get_id(), 0 );
+		if ( function_exists( 'as_has_scheduled_action' ) && as_has_scheduled_action( self::RETRY_HOOK, $args, self::GROUP ) ) {
+			return;
+		}
+		as_enqueue_async_action( self::RETRY_HOOK, $args, self::GROUP );
+	}
+
+	/**
 	 * Queues the next attempt for an order whose send just failed.
 	 *
 	 * @param int $order_id

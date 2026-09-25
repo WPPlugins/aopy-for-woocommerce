@@ -189,7 +189,15 @@ class Aopy_Order_Tracker {
 		// plugin stayed permanently contactless and enrolled nobody, ever.
 		// Identifying here back-fills the whole session's anonymous events
 		// onto the real contact.
-		Aopy_Api_Client::identify(
+		//
+		// Both sends are QUEUED (R3-9, 1.6.1): this is the shopper's checkout
+		// request. Bodies are built now, consent included. Queued IN ORDER --
+		// anything this request buffered, identify, then startedCheckout --
+		// and flushed at once rather than at shutdown: a cash-on-delivery or
+		// on-site card payment queues the ORDER later in this same request,
+		// and a checkout arriving after its own purchase reads as abandoned.
+		Aopy_Send_Queue::flush();
+		Aopy_Send_Queue::identify(
 			$aid,
 			$email,
 			array_filter(
@@ -205,11 +213,14 @@ class Aopy_Order_Tracker {
 			$consent
 		);
 
-		Aopy_Api_Client::track(
+		Aopy_Send_Queue::track(
 			$aid,
 			array(
 				array(
 					'event'      => 'startedCheckout',
+					// One checkout per order, so its event id is derived from
+					// the order: a re-run of this hook cannot mint a second one.
+					'eid'        => 'wc_co_' . substr( md5( home_url() . '|' . $order->get_id() ), 0, 24 ),
 					'properties' => array(
 						'orderId'  => (string) $order->get_id(),
 						'value'    => (float) $order->get_total(),
@@ -220,6 +231,7 @@ class Aopy_Order_Tracker {
 			),
 			$consent
 		);
+		Aopy_Send_Queue::flush();
 	}
 
 	// =====================================================================
@@ -228,18 +240,43 @@ class Aopy_Order_Tracker {
 
 	/** @param int $order_id */
 	public static function handle_payment_complete( $order_id ) {
-		self::send_conversion( wc_get_order( $order_id ) );
+		self::queue_conversion( wc_get_order( $order_id ) );
 	}
 
 	/** @param int $order_id */
 	public static function handle_status_transition( $order_id ) {
-		self::send_conversion( wc_get_order( $order_id ) );
+		self::queue_conversion( wc_get_order( $order_id ) );
+	}
+
+	/**
+	 * The payment hooks QUEUE the conversion rather than send it (R3-9,
+	 * 1.6.1). woocommerce_payment_complete runs inside the shopper's checkout
+	 * request for on-site card gateways, and the `processing` transition runs
+	 * there for cash on delivery -- an inline send held the thank-you page for
+	 * up to 8 s. Nothing here is read from the shopper: send_conversion() reads
+	 * only what snapshot_to_order() froze onto the order, so it gives the same
+	 * body from Action Scheduler.
+	 *
+	 * @param WC_Order|false|null $order
+	 */
+	private static function queue_conversion( $order ) {
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
+		if ( ! get_option( 'aopy_tracking_enabled', true ) || ! Aopy_Api_Client::is_configured() ) {
+			return;
+		}
+		if ( 'yes' === $order->get_meta( self::TRACKED_META_KEY, true ) ) {
+			return;
+		}
+		Aopy_Retry::enqueue_order_send( $order );
 	}
 
 	/**
 	 * Sends the order to Aopy's money-adjacent endpoint, which is what
-	 * actually reaches Meta / TikTok / Google Ads / GA4. Called only from
-	 * post-payment hooks.
+	 * actually reaches Meta / TikTok / Google Ads / GA4. Runs from Action
+	 * Scheduler (queue_conversion() and the retry chain), or inline only when
+	 * Action Scheduler is missing -- see Aopy_Retry::enqueue_order_send().
 	 *
 	 * CONSENT IS READ FROM THE ORDER, NEVER RE-EVALUATED. By the time this
 	 * runs the requester is usually a payment gateway's IPN callback or a

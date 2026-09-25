@@ -71,6 +71,7 @@ class Aopy_Tracker_Script {
 		'addedToCart',
 		'removedFromCart',
 		'startedCheckout',
+		'checkoutStep',
 		'completedOrder',
 		'searched',
 		'addedToWishlist',
@@ -130,10 +131,15 @@ class Aopy_Tracker_Script {
 		// wp_json_encode() for every interpolated value: these become JavaScript
 		// string literals, and a hand-quoted one is an injection waiting for a
 		// key or a base URL with a quote in it.
-		$methods_json = wp_json_encode( array_values( self::STUB_METHODS ) );
-		$key_json     = wp_json_encode( $public_key );
-		$app_json     = wp_json_encode( $app_url );
-		$src_json     = wp_json_encode( $app_url . '/tracker/v1/cdm.min.js' );
+		$methods_json  = wp_json_encode( array_values( self::STUB_METHODS ) );
+		$key_json      = wp_json_encode( $public_key );
+		$app_json      = wp_json_encode( $app_url );
+		$src_json      = wp_json_encode( $app_url . '/tracker/v1/cdm.min.js' );
+		// This site's OWN identity route (class-cdm-identity.php, 1.7.0),
+		// never Aopy's collector origin. rest_url(), not a hand-built path:
+		// it is the one call that is correct under pretty permalinks, the
+		// `?rest_route=` fallback and a subdirectory/multisite install alike.
+		$identity_json = wp_json_encode( rest_url( 'aopy/v1/id' ) );
 
 		$lines = array();
 
@@ -149,7 +155,7 @@ class Aopy_Tracker_Script {
 		$lines[] = 'c.load=function(k,o){c._tk=k;c._opts=o||{};var s=document.createElement("script");s.async=1;';
 		$lines[] = 's.src=' . $src_json . ';document.head.appendChild(s)};';
 		$lines[] = '}}();';
-		$lines[] = 'cdm.load(' . $key_json . ', { apiUrl: ' . $app_json . ' });';
+		$lines[] = 'cdm.load(' . $key_json . ', { apiUrl: ' . $app_json . ', identityUrl: ' . $identity_json . ' });';
 
 		$seed = self::seed_aid();
 		if ( $seed ) {
@@ -157,9 +163,35 @@ class Aopy_Tracker_Script {
 		}
 
 		$lines[] = 'cdm.page();';
+		if ( Aopy_Consent::is_consent_api_present() ) {
+			$lines[] = self::consent_change_listener();
+		}
 		$lines[] = '}';
 
 		return implode( "\n", $lines );
+	}
+
+	/**
+	 * A choice made on the cookie banner AFTER the page loaded (1.7.0,
+	 * L07-T11). The WP Consent API announces it as the
+	 * `wp_listen_for_consent_change` event, detail = { category: "allow"|"deny" }.
+	 * Without this the SDK kept the page-load answer until the next page, so a
+	 * strict-mode store lost the whole first page of a visitor who clicked
+	 * "accept", and kept buffering for one who withdrew.
+	 *
+	 * Categories map as in Aopy_Consent::purposes(): statistics -> analytics,
+	 * marketing -> advertising, preferences -> personalization. A category the
+	 * event did not name is read from the page's own wp_has_consent(); an
+	 * analytics answer that is still unknown decides nothing, as in the SDK.
+	 *
+	 * @return string
+	 */
+	private static function consent_change_listener() {
+		return 'document.addEventListener("wp_listen_for_consent_change",function(e){'
+			. 'var d=(e&&e.detail)||{},h=typeof window.wp_has_consent==="function"?window.wp_has_consent:null;'
+			. 'function v(k){return d[k]==="allow"?"granted":d[k]==="deny"?"denied":(h&&h(k)?"granted":"unknown")}'
+			. 'var an=v("statistics");if(an==="unknown")return;'
+			. 'cdm.consent({analytics:an,advertising:v("marketing"),personalization:v("preferences")})});';
 	}
 
 	/**

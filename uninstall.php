@@ -46,10 +46,36 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 // hook, forever (and survive a later reinstall). Names are hardcoded rather
 // than read from class constants for the same reason the option list above
 // is: this file must never load includes/.
+//
+// HOOK ONLY, NO GROUP (1.6.1). Action Scheduler cancels "every action of a
+// hook" only when it is given the hook ALONE; given a hook plus a group it
+// cancels just the actions whose args are exactly array(), which no retry or
+// queued send has. Until 1.6.1 this block passed the group, so every
+// order/refund retry chain survived uninstall -- measured on a real
+// WooCommerce 11.1 install. The hook names are this plugin's own.
 if ( function_exists( 'as_unschedule_all_actions' ) ) {
-	as_unschedule_all_actions( 'aopy_plugin_heartbeat', array(), 'aopy' );
-	as_unschedule_all_actions( 'aopy_retry_order_send', array(), 'aopy' );
-	as_unschedule_all_actions( 'aopy_retry_refund_send', array(), 'aopy' );
+	as_unschedule_all_actions( 'aopy_plugin_heartbeat' );
+	as_unschedule_all_actions( 'aopy_retry_order_send' );
+	as_unschedule_all_actions( 'aopy_retry_refund_send' );
+	as_unschedule_all_actions( 'aopy_send_queued' );
+}
+
+// Queued storefront sends keep their body in one `aopy_sq_<job>` option each
+// (class-cdm-send-queue.php). Their names are per job, so they are cleared by
+// prefix; the actions that would have drained them were unscheduled above.
+function aopy_uninstall_delete_queued_sends() {
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- prefix delete at uninstall; no WordPress API deletes options by prefix.
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'aopy_sq_' ) . '%' ) );
+}
+if ( is_multisite() ) {
+	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $aopy_sq_site ) {
+		switch_to_blog( $aopy_sq_site );
+		aopy_uninstall_delete_queued_sends();
+		restore_current_blog();
+	}
+} else {
+	aopy_uninstall_delete_queued_sends();
 }
 
 $aopy_options = array(

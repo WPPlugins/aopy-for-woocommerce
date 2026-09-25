@@ -433,14 +433,42 @@ class Aopy_Attribution {
 	}
 
 	/**
-	 * WooCommerce's own per-session customer id -- the identifier the cart
-	 * tracker already keys its anonymous events on. Reused rather than
-	 * re-invented so a cart event and the order that followed it share one
-	 * visitor identity.
+	 * Max length of a trusted `_cdm_aid` cookie value. The SDK mints
+	 * `anon_` + 22 chars (27 total); a seeded value is `wc_session_<id>`; a
+	 * server-issued rotation (`rotate_aid`) is the same shape. 128 is a
+	 * generous cap, never a real one -- see cookie_aid()'s header.
+	 */
+	const COOKIE_AID_MAX_LENGTH = 128;
+
+	/**
+	 * The visitor id: the browser's own persistent `_cdm_aid` cookie when one
+	 * exists, otherwise WooCommerce's per-session customer id.
+	 *
+	 * WHY THE COOKIE COMES FIRST (regression, 2026-09-25). PHP used to key
+	 * every cart and order event on `wc_session_<customer_id>` unconditionally
+	 * -- fresh every time WooCommerce rotates the session (a new browser
+	 * session, cache purge, or simply the session cookie expiring), which is
+	 * routine for a RETURNING visitor days later. The browser, meanwhile, kept
+	 * one stable `_cdm_aid` across that whole span (seed_aid() in
+	 * class-cdm-tracker-script.php, or the SDK's own mint). A returning
+	 * visitor's second session therefore split into two profiles: whatever the
+	 * SDK's page views used against whatever PHP's cart/order events used --
+	 * silently, since both sides "worked" on their own.
+	 *
+	 * `_cdm_aid` is the more durable of the two identities whenever it exists,
+	 * so it is preferred outright, not merely as a tie-break. This mirrors
+	 * seed_aid()'s own rule (never seed over an established `_cdm_aid`) from
+	 * the other direction: PHP defers to the browser's id once one exists,
+	 * exactly as the browser seed defers to it.
 	 *
 	 * @return string|null
 	 */
 	public static function session_aid() {
+		$cookie_aid = self::cookie_aid();
+		if ( null !== $cookie_aid ) {
+			return $cookie_aid;
+		}
+
 		if ( ! function_exists( 'WC' ) || ! WC()->session ) {
 			return null;
 		}
@@ -449,5 +477,37 @@ class Aopy_Attribution {
 			return null;
 		}
 		return 'wc_session_' . $customer_id;
+	}
+
+	/**
+	 * Reads and validates the SDK's own `_cdm_aid` cookie -- see
+	 * Aopy_Tracker_Script::SDK_COOKIE, the same name it is read under there.
+	 *
+	 * TRUSTED ONLY FOR SHAPE, NEVER FOR CONTENT: this value becomes the `aid`
+	 * this shopper's events are filed under, never anything more sensitive
+	 * (no SQL, no file path, no HTML). A visitor can set any cookie on their
+	 * own browser, so the check is a format/length gate against a garbage or
+	 * hostile value reaching the outbound request body or a database row --
+	 * not an authentication check, because there is no identity here to
+	 * authenticate. A value that fails the check is treated exactly like a
+	 * visitor with no cookie: PHP falls back to the WooCommerce session id.
+	 *
+	 * @return string|null
+	 */
+	private static function cookie_aid() {
+		if ( empty( $_COOKIE[ Aopy_Tracker_Script::SDK_COOKIE ] ) ) {
+			return null;
+		}
+		// An array cookie (`_cdm_aid[]=x`) sanitizes to '' and is rejected below.
+		$raw = sanitize_text_field( wp_unslash( $_COOKIE[ Aopy_Tracker_Script::SDK_COOKIE ] ) );
+		if ( '' === $raw || strlen( $raw ) > self::COOKIE_AID_MAX_LENGTH ) {
+			return null;
+		}
+		// Same charset the server's own eid schema accepts (opaque token
+		// shape): letters, digits, underscore, dot, colon, hyphen.
+		if ( ! preg_match( '/^[A-Za-z0-9_.:-]+$/', $raw ) ) {
+			return null;
+		}
+		return $raw;
 	}
 }

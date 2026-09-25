@@ -19,10 +19,19 @@
  * check at all.
  *
  * FAILURE MODE: every call is best-effort from WordPress' point of view --
- * a failed send here must NEVER block or slow the customer's checkout. Every
- * outbound call therefore has a short timeout and errors are only logged
- * (error_log, WordPress' own honest failure surface), never thrown back at
- * the caller in a way that could interrupt order processing.
+ * a failed send here must NEVER block or slow the customer's checkout. Errors
+ * are only logged (error_log, WordPress' own honest failure surface), never
+ * thrown back at the caller in a way that could interrupt order processing.
+ *
+ * NO CALL IN THIS CLASS RUNS IN A SHOPPER'S REQUEST (1.6.1, R3-9). Until then
+ * add-to-cart, checkout and payment each made a synchronous POST with an 8 s
+ * timeout inside the shopper's own request, so an Aopy slowdown added up to
+ * 8 s to every add-to-cart on every store. Storefront sends now build their
+ * body here (the *_body() methods, so the envelope has ONE definition) and
+ * hand it to Aopy_Send_Queue, which delivers it from Action Scheduler through
+ * deliver(). What still calls post() directly runs in wp-admin or in Action
+ * Scheduler: the connection test, the heartbeat, the refund hook and the
+ * queued/retried sends themselves.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -127,6 +136,18 @@ class Aopy_Api_Client {
 		self::record_success();
 
 		return $response;
+	}
+
+	/**
+	 * Posts an already-built body. Called by Aopy_Send_Queue from inside an
+	 * Action Scheduler action, never from a shopper's request.
+	 *
+	 * @param string $path Endpoint path.
+	 * @param array  $body Body built by one of the *_body() methods.
+	 * @return array|WP_Error
+	 */
+	public static function deliver( $path, $body ) {
+		return self::post( $path, $body );
 	}
 
 	/**
@@ -255,22 +276,33 @@ class Aopy_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public static function identify( $aid, $email, $extra, $consent ) {
-		return self::post(
-			'/api/track/identify',
-			array_merge(
-				array(
-					'aid'   => $aid,
-					'email' => $email,
-					'c'     => $consent,
-					'cp'    => Aopy_Consent::purposes(),
-				),
-				$extra
-			)
+		return self::post( '/api/track/identify', self::identify_body( $aid, $email, $extra, $consent ) );
+	}
+
+	/**
+	 * The /api/track/identify body. `cp` is read HERE, so a caller that queues
+	 * the body reads the shopper's purposes in the shopper's request.
+	 *
+	 * @param string $aid
+	 * @param string $email
+	 * @param array  $extra
+	 * @param string $consent
+	 * @return array
+	 */
+	public static function identify_body( $aid, $email, $extra, $consent ) {
+		return array_merge(
+			array(
+				'aid'   => $aid,
+				'email' => $email,
+				'c'     => $consent,
+				'cp'    => Aopy_Consent::purposes(),
+			),
+			$extra
 		);
 	}
 
 	/**
-	 * Sends one or more events -- mirrors POST /api/track's batchSchema
+	 * Builds a batch of one or more events -- mirrors POST /api/track's batchSchema
 	 * (aid/events/c). No `tk` field: this plugin authenticates exclusively
 	 * via the REST key, which resolves the organization on its own.
 	 *
@@ -284,33 +316,32 @@ class Aopy_Api_Client {
 	 *                        SERVER_RAIL_CONSENT_REQUIRED_FROM. `unknown` is a
 	 *                        valid, honest answer and hands the decision to the
 	 *                        organization's own consent mode.
-	 * @return array|WP_Error
+	 * @return array The /api/track body, delivered later by Aopy_Send_Queue.
+	 *               `cp` is read here, in the shopper's request -- the worker
+	 *               that posts it has no shopper and no consent cookies.
 	 */
-	public static function track( $aid, $events, $consent ) {
-		return self::post(
-			'/api/track',
-			array(
-				'aid'      => $aid,
-				'events'   => $events,
-				'c'        => $consent,
-				// Purpose-specific consent (2026-09-07). `c` alone is
-				// measurement consent; without `cp.ad === 'granted'` Aopy ships
-				// no hashed identifier to any ad platform for this visitor.
-				'cp'       => Aopy_Consent::purposes(),
-				// WHICH store these events came from -- the same hint
-				// order-confirm and order-refund already send. Only read on
-				// this REST-key rail, and only for store-namespaced events
-				// (order/refund/checkout); an org with a connected storefront
-				// otherwise resolves to `ambiguous: multiple_stores` and those
-				// events are dropped. Older plugin builds that omit it keep
-				// working -- the field is optional server-side.
-				'storeUrl' => home_url(),
-			)
+	public static function track_body( $aid, $events, $consent ) {
+		return array(
+			'aid'      => $aid,
+			'events'   => $events,
+			'c'        => $consent,
+			// Purpose-specific consent (2026-09-07). `c` alone is
+			// measurement consent; without `cp.ad === 'granted'` Aopy ships
+			// no hashed identifier to any ad platform for this visitor.
+			'cp'       => Aopy_Consent::purposes(),
+			// WHICH store these events came from -- the same hint
+			// order-confirm and order-refund already send. Only read on
+			// this REST-key rail, and only for store-namespaced events
+			// (order/refund/checkout); an org with a connected storefront
+			// otherwise resolves to `ambiguous: multiple_stores` and those
+			// events are dropped. Older plugin builds that omit it keep
+			// working -- the field is optional server-side.
+			'storeUrl' => home_url(),
 		);
 	}
 
 	/**
-	 * DELIVERS A WITHDRAWAL -- the one call in this class that states
+	 * BUILDS A WITHDRAWAL -- the one body in this class that states
 	 * `c => 'denied'`.
 	 *
 	 * Every other method here hardcodes `'granted'` because it only ever runs
@@ -326,28 +357,25 @@ class Aopy_Api_Client {
 	 * made on behalf of someone who said no.
 	 *
 	 * @param string $aid Session visitor id the grants were filed under.
-	 * @return array|WP_Error
+	 * @return array The /api/track body, delivered later by Aopy_Send_Queue.
 	 */
-	public static function consent_denied( $aid ) {
+	public static function consent_denied_body( $aid ) {
 		// A statistics withdrawal denies the storage purpose. The other
 		// purposes are stated as the consent API reports them right now (a
 		// shopper may keep marketing while refusing statistics, or the
 		// reverse); the server takes the most restrictive reading per purpose.
 		$purposes       = Aopy_Consent::purposes();
 		$purposes['an'] = Aopy_Consent::STATE_DENIED;
-		return self::post(
-			'/api/track',
-			array(
-				'aid'    => $aid,
-				'c'      => 'denied',
-				'cp'     => $purposes,
-				'events' => array(
-					array(
-						'event'     => 'consent_update',
-						'timestamp' => (int) round( microtime( true ) * 1000 ),
-					),
+		return array(
+			'aid'    => $aid,
+			'c'      => 'denied',
+			'cp'     => $purposes,
+			'events' => array(
+				array(
+					'event'     => 'consent_update',
+					'timestamp' => (int) round( microtime( true ) * 1000 ),
 				),
-			)
+			),
 		);
 	}
 

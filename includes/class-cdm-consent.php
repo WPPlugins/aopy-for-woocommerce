@@ -314,6 +314,8 @@ class Aopy_Consent {
 		WC()->session->set( self::SESSION_WITHDRAWN_KEY, 'yes' );
 		WC()->session->set( self::SESSION_GRANTED_KEY, 'no' );
 
-		Aopy_Api_Client::consent_denied( $aid );
+		// Queued: sync() runs on every storefront page load and add-to-cart.
+		// The purposes are read now, in the shopper's request.
+		Aopy_Send_Queue::consent_denied( $aid );
 	}
 }

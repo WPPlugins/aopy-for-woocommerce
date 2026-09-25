@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.1
-Stable tag: 1.6.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -44,7 +44,7 @@ This plugin is an interface to **Aopy**, a third-party marketing service at [aop
 
 **Data sent to Aopy when an order is refunded:** order ID, refund ID, currency, the amount refunded, the order's remaining value, and the billing email address. This is what lets Aopy tell Google Ads and Google Analytics that a sale was returned, so your advertising reports stop counting revenue you gave back.
 
-**Data sent to Aopy when a product is added to the cart:** product ID, SKU, name, quantity, price and store currency.
+**Data sent to Aopy when a product is added to the cart, removed from it, or its quantity changes in the cart:** product ID, SKU, name, the quantity added or removed, price and store currency.
 
 **Popups:** the on-site tracker asks Aopy which of your popups are active, identified only by your own public tracking key. When a shopper fills one in, what they typed -- their email address, and a phone number or name if your popup asks for one -- is sent to Aopy as a sign-up. Nothing is sent for a popup a shopper only sees and closes, beyond the anonymous count that tells you how often it was shown.
 
@@ -68,7 +68,7 @@ By using this plugin you agree to Aopy's [Terms of Service](https://aopy.com/ter
 
 = Does this slow down checkout? =
 
-No. Every call to Aopy happens after the order is already placed, has an 8-second timeout, and never blocks or fails the checkout if Aopy is unreachable. Retries run in the background through WooCommerce's own scheduler, never during a customer's request.
+No. Nothing a shopper does waits for Aopy. Add-to-cart, checkout and payment events are handed to WooCommerce's own background scheduler (Action Scheduler) and sent a moment later, with automatic retries if Aopy is unreachable.
 
 = Does this work with the new block-based checkout? =
 
@@ -99,6 +99,21 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.7.1 =
+* Fixed: the tracker snippet now actually calls your site's own `/wp-json/aopy/v1/id` endpoint (added in 1.7.0) after cookie consent, once per browser visit, so Safari's 7-day limit on script-set cookies is genuinely bridged rather than only available. Never blocks a page view or an event, and falls back to the previous behaviour on any failure.
+* Fixed: the snippet's list of Aopy methods was missing `checkoutStep`, added in the same release as this fix -- a theme calling it before the full tracker finished loading would have thrown.
+
+= 1.7.0 =
+* Added: removing a product from the cart, changing its quantity in the cart, and undoing a removal are now reported to Aopy, in both the classic and the block cart, through the same background queue as add-to-cart.
+* Added: Aopy's tracker is excluded from script delaying and combining in WP Rocket, LiteSpeed Cache, SiteGround Optimizer, Autoptimize and Cloudflare Rocket Loader, so a visitor who reads a page and leaves is still counted.
+* Added: with a WP Consent API plugin, a shopper who accepts or withdraws cookies after the page loaded is honoured at once, without a reload.
+* Fixed: a returning visitor's cart and order events now use the browser's own persistent identity (the `_cdm_aid` cookie) when one exists, instead of always minting a fresh WooCommerce session id -- previously that split one shopper's second visit into two separate Aopy profiles.
+* Added: a new `/wp-json/aopy/v1/id` endpoint on your own site refreshes the visitor identity cookie from your server, so Safari's 7-day limit on script-set cookies no longer resets a returning shopper's identity. Runs only with your cookie consent already granted, does not touch your database, and never leaves your site.
+
+= 1.6.1 =
+* Faster: adding to cart, checking out and paying no longer wait for Aopy. Events are handed to WooCommerce's own background queue (Action Scheduler) and sent a moment later, with automatic retries if Aopy cannot be reached.
+* Fixed: deleting the plugin now also removes its pending background retries.
 
 = 1.6.0 =
 * Added: one-click "Connect to Aopy". Press the button, approve this store in Aopy, and your REST key is delivered automatically -- nothing to copy or paste. The manual key field still works and now lives under "Advanced" for anyone who prefers it, or whose site cannot reach Aopy directly.

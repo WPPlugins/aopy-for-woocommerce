@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.1
-Stable tag: 1.7.1
+Stable tag: 1.7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -99,6 +99,9 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.7.2 =
+* Fixed: cart events now tell Aopy they come from this plugin, so an abandoned-cart email prices each product at its real unit price and keeps a product whose quantity you lowered, instead of reading them as another store's events.
 
 = 1.7.1 =
 * Fixed: the tracker snippet now actually calls your site's own `/wp-json/aopy/v1/id` endpoint (added in 1.7.0) after cookie consent, once per browser visit, so Safari's 7-day limit on script-set cookies is genuinely bridged rather than only available. Never blocks a page view or an event, and falls back to the previous behaviour on any failure.

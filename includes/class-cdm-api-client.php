@@ -337,6 +337,12 @@ class Aopy_Api_Client {
 			// events are dropped. Older plugin builds that omit it keep
 			// working -- the field is optional server-side.
 			'storeUrl' => home_url(),
+			// WHO sent it (1.7.2): Aopy reads this plugin's cart events by its
+			// own rules -- `price` is the unit price and a quantity change
+			// sends only the difference -- and every other REST caller by the
+			// documented contract. Top-level `ctxSrc`, the field this (v0)
+			// body format carries; a `ctx` object would be dropped.
+			'ctxSrc'   => 'woo_php',
 		);
 	}
 

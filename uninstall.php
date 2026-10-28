@@ -95,6 +95,7 @@ $aopy_options = array(
 	// Send diagnostics (class-cdm-api-client.php).
 	'aopy_last_send_ok_at',
 	'aopy_last_send_error',
+	'aopy_clock_offset',
 	// Heartbeat state, including the cached public tracking key
 	// (class-cdm-heartbeat.php).
 	'aopy_public_key',
@@ -104,6 +105,8 @@ $aopy_options = array(
 	'aopy_last_heartbeat_at',
 	'aopy_site_url_mismatch',
 	'aopy_heartbeat_due',
+	// Web-push service-worker rewrite rule version (class-cdm-push-sw.php).
+	'aopy_push_sw_rules_version',
 );
 
 foreach ( $aopy_options as $aopy_option ) {

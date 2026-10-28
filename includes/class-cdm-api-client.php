@@ -65,6 +65,11 @@ class Aopy_Api_Client {
 	 */
 	const OK_TIMESTAMP_THROTTLE_SECONDS = 60;
 
+	/** Seconds this store's clock is behind (+) or ahead (-) of Aopy's, learned from a clock_skew 401. */
+	const OPTION_CLOCK_OFFSET        = 'aopy_clock_offset';
+	const MAX_CLOCK_OFFSET_SECONDS   = 86400;
+	const MIN_SERVER_TIME            = 1700000000;
+
 	/**
 	 * PUBLIC (not private) so Aopy_Connect can mint the one-click `connect/plugin`
 	 * URL against the same origin every outbound call already uses -- the
@@ -107,17 +112,20 @@ class Aopy_Api_Client {
 			return $error;
 		}
 
-		$response = wp_remote_post(
-			self::base_url() . $path,
-			array(
-				'timeout' => self::TIMEOUT_SECONDS,
-				'headers' => array(
-					'Content-Type'  => 'application/json',
-					'Authorization' => 'Bearer ' . self::rest_key(),
-				),
-				'body'    => wp_json_encode( $body ),
-			)
-		);
+		$json     = (string) wp_json_encode( $body );
+		$response = self::send_signed( $path, $json );
+
+		// A store with a wrong clock is told the server's time (401 clock_skew).
+		// Learn the offset and resend the SAME body once, re-signed; a still-failing
+		// or unusable answer falls through below and stays retryable (send_failed).
+		$server_now = self::clock_skew_server_time( $response );
+		if ( null !== $server_now ) {
+			$offset = $server_now - time();
+			if ( self::clock_offset() !== $offset ) {
+				update_option( self::OPTION_CLOCK_OFFSET, $offset, false );
+			}
+			$response = self::send_signed( $path, $json );
+		}
 
 		if ( is_wp_error( $response ) ) {
 			self::log_error( $path, $response->get_error_message() );
@@ -136,6 +144,89 @@ class Aopy_Api_Client {
 		self::record_success();
 
 		return $response;
+	}
+
+	/**
+	 * One signed POST, stamped with the store clock plus the learned offset.
+	 *
+	 * @param string $path Endpoint path.
+	 * @param string $json The exact body bytes to send and sign.
+	 * @return array|WP_Error
+	 */
+	private static function send_signed( $path, $json ) {
+		return wp_remote_post(
+			self::base_url() . $path,
+			array(
+				'timeout' => self::TIMEOUT_SECONDS,
+				'headers' => array_merge(
+					array(
+						'Content-Type'  => 'application/json',
+						'Authorization' => 'Bearer ' . self::rest_key(),
+					),
+					self::signature_headers( self::rest_key(), (string) ( time() + self::clock_offset() ), $json )
+				),
+				'body'    => $json,
+			)
+		);
+	}
+
+	/** @return int Seconds to add to this store's clock to match Aopy's; 0 until a correction. */
+	private static function clock_offset() {
+		$value = get_option( self::OPTION_CLOCK_OFFSET, 0 );
+		return is_numeric( $value ) ? (int) $value : 0;
+	}
+
+	/**
+	 * @param array|WP_Error $result
+	 * @return array|null Decoded body of a 401 `clock_skew` answer, else null.
+	 */
+	private static function clock_skew_body( $result ) {
+		if ( is_wp_error( $result ) || 401 !== (int) wp_remote_retrieve_response_code( $result ) ) {
+			return null;
+		}
+		$parsed = json_decode( (string) wp_remote_retrieve_body( $result ), true );
+		return ( is_array( $parsed ) && isset( $parsed['error'] ) && 'clock_skew' === $parsed['error'] ) ? $parsed : null;
+	}
+
+	/**
+	 * The server's clock from a clock_skew answer, or null when the answer is not
+	 * one or its `now` cannot be trusted: not an integer, before 2023, or more than
+	 * 24 h from this store's clock (a bad value must never move every signature).
+	 *
+	 * @param array|WP_Error $result
+	 * @return int|null
+	 */
+	private static function clock_skew_server_time( $result ) {
+		$parsed = self::clock_skew_body( $result );
+		if ( null === $parsed || ! isset( $parsed['now'] ) || ! is_int( $parsed['now'] ) ) {
+			return null;
+		}
+		$now = $parsed['now'];
+		if ( $now < self::MIN_SERVER_TIME || abs( $now - time() ) > self::MAX_CLOCK_OFFSET_SECONDS ) {
+			return null;
+		}
+		return $now;
+	}
+
+	/**
+	 * Request signing (PLAN-v3 L01-T9, contract agreed with the server side
+	 * 2026-10-03): v1 = hex HMAC-SHA256 over "<unix seconds>.<raw body>", keyed
+	 * with the hex SHA-256 of the rk_ key -- the value the server already keeps
+	 * (tracking_keys.rest_key_hash), so no second secret is ever distributed.
+	 * The server refuses a timestamp more than 300 s off, so a captured request
+	 * cannot be replayed later.
+	 *
+	 * @param string $rest_key The rk_ key, as sent in the Bearer header.
+	 * @param string $ts       Unix seconds.
+	 * @param string $json     The exact body bytes sent.
+	 * @return array Two headers.
+	 */
+	public static function signature_headers( $rest_key, $ts, $json ) {
+		$key = hash( 'sha256', $rest_key );
+		return array(
+			'X-Aopy-Timestamp' => $ts,
+			'X-Aopy-Signature' => 'v1=' . hash_hmac( 'sha256', $ts . '.' . $json, $key ),
+		);
 	}
 
 	/**
@@ -162,6 +253,11 @@ class Aopy_Api_Client {
 	 * so a refund that got a 500 was marked sent and never retried, silently
 	 * leaving a retracted conversion standing at the ad platforms (D-14).
 	 *
+	 * A 401 `clock_skew` is the one 4xx that IS retryable: the key is fine, only
+	 * this store's clock is off, and the next send signs with the offset learned
+	 * from that answer. Treating it as terminal would lose every order of a store
+	 * whose clock is wrong.
+	 *
 	 * @param array|WP_Error $result Raw return value of any method on this class.
 	 * @return bool
 	 */
@@ -170,7 +266,7 @@ class Aopy_Api_Client {
 			return true;
 		}
 		$code = (int) wp_remote_retrieve_response_code( $result );
-		return ( 429 === $code || $code >= 500 );
+		return ( 429 === $code || $code >= 500 || null !== self::clock_skew_body( $result ) );
 	}
 
 	/**
@@ -191,7 +287,7 @@ class Aopy_Api_Client {
 			return false;
 		}
 		$code = (int) wp_remote_retrieve_response_code( $result );
-		return ( $code >= 400 && $code < 500 && 429 !== $code );
+		return ( $code >= 400 && $code < 500 && 429 !== $code && null === self::clock_skew_body( $result ) );
 	}
 
 	/**

@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.1
-Stable tag: 1.7.2
+Stable tag: 1.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -99,6 +99,14 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.8.0 =
+* Added: the plugin serves a small browser-notification worker file at /aopy-push-sw.js (scope /aopy-push/) so Aopy web push can run on your store. It does nothing until you turn push on in Aopy. If you use a cache plugin, exclude /aopy-push-sw.js from caching: WP Rocket > Advanced Rules > Never Cache URL(s); LiteSpeed Cache > Excludes > Do Not Cache URIs; Cloudflare > a Cache Rule that bypasses cache for that path.
+
+= 1.7.3 =
+* Fixed: a shopper who arrives from an ad and accepts your cookie banner on that first page now keeps the ad click on their order. Before, the click was only remembered when consent already existed when the page loaded.
+* Improved: every request this plugin sends to Aopy is now signed with your key and a timestamp, so a copied request cannot be replayed later.
+* Fixed: a store whose clock is wrong now corrects itself from Aopy's answer and resends, so its orders and refunds are not lost.
 
 = 1.7.2 =
 * Fixed: cart events now tell Aopy they come from this plugin, so an abandoned-cart email prices each product at its real unit price and keeps a product whose quantity you lowered, instead of reading them as another store's events.

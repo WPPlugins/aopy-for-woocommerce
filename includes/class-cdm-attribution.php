@@ -114,6 +114,9 @@ class Aopy_Attribution {
 	 */
 	const CAPTURED_AT_KEY = 'ts';
 
+	/** cdm.js's own click-id cookie (CONFIG.ATTRIBUTION_COOKIE); same `ts` shape as the session. */
+	const TRACKER_ATTRIBUTION_COOKIE = '_cdm_attr';
+
 	public static function init() {
 		// `wp` runs on front-end page requests once the query is resolved and
 		// WooCommerce's session is available. Not admin, not REST, not cron.
@@ -224,6 +227,7 @@ class Aopy_Attribution {
 					$attribution = $stored;
 				}
 			}
+			$attribution = self::merge_click_ids( $attribution, self::tracker_cookie_click_ids() );
 
 			foreach ( self::META_COOKIES as $cookie ) {
 				if ( empty( $_COOKIE[ $cookie ] ) ) {
@@ -254,6 +258,112 @@ class Aopy_Attribution {
 		}
 
 		return $attribution;
+	}
+
+	/**
+	 * Click ids the storefront tracker banked in its `_cdm_attr` cookie.
+	 *
+	 * capture_from_request() sees the ad's landing URL on the very request that
+	 * shows the cookie banner, so a shopper who accepts on that first page never
+	 * has the click in the session: the URL was read before the grant existed.
+	 * The tracker writes `_cdm_attr` only once it may collect, which is after
+	 * that grant. Seen live 2026-10-03 (TasteWP store, order 19): gclid in the
+	 * landing URL and in `_cdm_attr`, marketing granted, no `_aopy_attribution`.
+	 * Callers keep the marketing gate; this only parses.
+	 *
+	 * @return array Click ids plus their `ts` capture instants, or an empty array.
+	 */
+	private static function tracker_cookie_click_ids() {
+		if ( empty( $_COOKIE[ self::TRACKER_ATTRIBUTION_COOKIE ] ) || ! is_string( $_COOKIE[ self::TRACKER_ATTRIBUTION_COOKIE ] ) ) {
+			return array();
+		}
+		// Sanitized field by field below, after the JSON decode.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$raw = wp_unslash( $_COOKIE[ self::TRACKER_ATTRIBUTION_COOKIE ] );
+		if ( strlen( $raw ) > 4096 ) {
+			return array();
+		}
+		$decoded = json_decode( $raw, true );
+		if ( ! is_array( $decoded ) ) {
+			return array();
+		}
+		$times = ( isset( $decoded[ self::CAPTURED_AT_KEY ] ) && is_array( $decoded[ self::CAPTURED_AT_KEY ] ) ) ? $decoded[ self::CAPTURED_AT_KEY ] : array();
+		$out   = array();
+		foreach ( self::CLICK_ID_PARAMS as $param ) {
+			if ( ! isset( $decoded[ $param ] ) || ! is_string( $decoded[ $param ] ) ) {
+				continue;
+			}
+			$value = substr( sanitize_text_field( $decoded[ $param ] ), 0, 512 );
+			if ( '' === $value ) {
+				continue;
+			}
+			$out[ $param ] = $value;
+			// The cookie is the visitor's to edit: a capture instant outside
+			// [now - 90 days, now + 5 min] is not trusted, or a planted future
+			// `ts` would pin one click over every real one for the cookie's life.
+			$now_ms = (int) round( microtime( true ) * 1000 );
+			if ( isset( $times[ $param ] ) && is_numeric( $times[ $param ] ) ) {
+				$at = (int) $times[ $param ];
+				if ( $at >= $now_ms - 90 * DAY_IN_SECONDS * 1000 && $at <= $now_ms + 300000 ) {
+					$out[ self::CAPTURED_AT_KEY ][ $param ] = $at;
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Session click ids plus the tracker's, the newer capture winning per id,
+	 * and still ONE Google click (the newest) per conversion.
+	 *
+	 * @param array $session From the WooCommerce session (may hold _fbp/_fbc too).
+	 * @param array $cookie  From tracker_cookie_click_ids().
+	 * @return array
+	 */
+	private static function merge_click_ids( $session, $cookie ) {
+		if ( empty( $cookie ) ) {
+			return $session;
+		}
+		$merged       = $session;
+		$session_time = ( isset( $session[ self::CAPTURED_AT_KEY ] ) && is_array( $session[ self::CAPTURED_AT_KEY ] ) ) ? $session[ self::CAPTURED_AT_KEY ] : array();
+		$cookie_time  = isset( $cookie[ self::CAPTURED_AT_KEY ] ) ? $cookie[ self::CAPTURED_AT_KEY ] : array();
+		foreach ( self::CLICK_ID_PARAMS as $param ) {
+			if ( ! isset( $cookie[ $param ] ) ) {
+				continue;
+			}
+			$cookie_at  = isset( $cookie_time[ $param ] ) ? (int) $cookie_time[ $param ] : 0;
+			$session_at = isset( $session_time[ $param ] ) ? (int) $session_time[ $param ] : 0;
+			if ( isset( $session[ $param ] ) && $cookie_at <= $session_at ) {
+				continue;
+			}
+			$merged[ $param ] = $cookie[ $param ];
+			if ( $cookie_at > 0 ) {
+				$merged[ self::CAPTURED_AT_KEY ][ $param ] = $cookie_at;
+			}
+		}
+
+		$google = array();
+		foreach ( self::GOOGLE_CLICK_PARAMS as $param ) {
+			if ( isset( $merged[ $param ] ) ) {
+				$google[ $param ] = isset( $merged[ self::CAPTURED_AT_KEY ][ $param ] ) ? (int) $merged[ self::CAPTURED_AT_KEY ][ $param ] : 0;
+			}
+		}
+		if ( count( $google ) > 1 ) {
+			// Newest wins; a tie goes to the first in GOOGLE_CLICK_PARAMS order.
+			// An explicit loop, not arsort(): PHP 7.4's sort is not stable.
+			$keep = null;
+			foreach ( $google as $param => $at ) {
+				if ( null === $keep || $at > $google[ $keep ] ) {
+					$keep = $param;
+				}
+			}
+			foreach ( array_keys( $google ) as $param ) {
+				if ( $param !== $keep ) {
+					unset( $merged[ $param ], $merged[ self::CAPTURED_AT_KEY ][ $param ] );
+				}
+			}
+		}
+		return $merged;
 	}
 
 	/**

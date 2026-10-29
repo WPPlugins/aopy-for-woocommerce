@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aopy for WooCommerce
  * Description: Connects your WooCommerce store to Aopy (aopy.com) for email marketing, abandoned-cart recovery and automation. Adds a checkout newsletter opt-in and one-click cart-recovery links, and reports orders and refunds server-side. GDPR-aware via the WP Consent API.
- * Version: 1.8.0
+ * Version: 1.8.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -108,7 +108,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AOPY_WOOCOMMERCE_VERSION', '1.8.0' );
+define( 'AOPY_WOOCOMMERCE_VERSION', '1.8.1' );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_FILE', __FILE__ );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 

@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.1
-Stable tag: 1.8.0
+Stable tag: 1.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -99,6 +99,9 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.8.1 =
+* Fixed: the plugin no longer treats the mere presence of the WP Consent API as visitor consent. Before, a store with the API installed but no cookie banner configured (or an opt-out banner where the visitor had not chosen yet) could send visitors' analytics, marketing and preferences as "granted". Now a purpose counts as granted only when your cookie banner has set a consent type and the visitor explicitly allowed that purpose; a refusal is recorded as a refusal, and anything not answered stays unknown, so Aopy applies your strict consent mode. Each purpose is read on its own: allowing statistics does not allow marketing.
 
 = 1.8.0 =
 * Added: the plugin serves a small browser-notification worker file at /aopy-push-sw.js (scope /aopy-push/) so Aopy web push can run on your store. It does nothing until you turn push on in Aopy. If you use a cache plugin, exclude /aopy-push-sw.js from caching: WP Rocket > Advanced Rules > Never Cache URL(s); LiteSpeed Cache > Excludes > Do Not Cache URIs; Cloudflare > a Cache Rule that bypasses cache for that path.

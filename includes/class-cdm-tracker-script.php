@@ -181,15 +181,20 @@ class Aopy_Tracker_Script {
 	 *
 	 * Categories map as in Aopy_Consent::purposes(): statistics -> analytics,
 	 * marketing -> advertising, preferences -> personalization. A category the
-	 * event did not name is read from the page's own wp_has_consent(); an
-	 * analytics answer that is still unknown decides nothing, as in the SDK.
+	 * event did not name is read from the visitor's own stored
+	 * `wp_consent_<category>` choice, NEVER from wp_has_consent(): that
+	 * predicate is true for unset categories when no consent type is set or
+	 * under opt-out, which would turn an unanswered purpose into a grant
+	 * (R2-5). Unset = unknown; an analytics answer that is still unknown
+	 * decides nothing, as in the SDK.
 	 *
 	 * @return string
 	 */
 	private static function consent_change_listener() {
 		return 'document.addEventListener("wp_listen_for_consent_change",function(e){'
-			. 'var d=(e&&e.detail)||{},h=typeof window.wp_has_consent==="function"?window.wp_has_consent:null;'
-			. 'function v(k){return d[k]==="allow"?"granted":d[k]==="deny"?"denied":(h&&h(k)?"granted":"unknown")}'
+			. 'var d=(e&&e.detail)||{};'
+			. 'function c(k){var p=' . wp_json_encode( Aopy_Consent::cookie_prefix() . '_' ) . '+k+"=",a=document.cookie.split("; ");for(var i=0;i<a.length;i++){if(a[i].indexOf(p)===0)return a[i].slice(p.length)}return null}'
+			. 'function v(k){var s=d[k]||c(k);return s==="allow"?"granted":s==="deny"?"denied":"unknown"}'
 			. 'var an=v("statistics");if(an==="unknown")return;'
 			. 'cdm.consent({analytics:an,advertising:v("marketing"),personalization:v("preferences")})});';
 	}

@@ -91,14 +91,85 @@ class Aopy_Consent {
 	}
 
 	/**
-	 * @return bool True only when a consent plugin is active AND has recorded a
-	 *              'statistics' grant for this visitor.
+	 * THE CHOICE, NOT THE PREDICATE (1.8.1, R2-5). wp_has_consent() is a
+	 * "may this run" predicate, not evidence that the visitor agreed: per the WP
+	 * Consent API docs it answers true for EVERY category when no consent
+	 * plugin has set a consent type, and true for an unset category under
+	 * opt-out. Reading its `true` as a grant fabricated consent on a store that
+	 * had the API installed but no working banner.
+	 *
+	 * A purpose is therefore 'granted' only when ALL of these hold:
+	 *   - a consent plugin has set a consent type (wp_get_consent_type() is
+	 *     non-empty); without one nobody has ever asked the visitor;
+	 *   - the visitor's own choice for THIS category is explicitly 'allow'.
+	 * It is 'denied' on an explicit 'deny' under a set type, otherwise
+	 * 'unknown' -- never a grant, so the SDK stays in its strict pre-choice
+	 * behaviour. Categories never inherit from one another.
+	 *
+	 * OPT-OUT (consent type 'optout'): an unset choice is NOT a grant here
+	 * either; only an explicit 'allow' counts. Opt-out law lets a site assume
+	 * consent, but Aopy's ledger records affirmative grants, and the same
+	 * install can serve EU visitors whose CMP geo-switches the type. Merchants
+	 * lose nothing they could lawfully use: an opt-out visitor who never touches
+	 * the banner stays `unknown`, and Aopy's per-organization consent mode
+	 * decides. For 'optin' the API's own wp_has_consent() already means
+	 * "allow cookie present"; for any other type the cookie itself is checked.
+	 *
+	 * @param string $category WP Consent API category (statistics|marketing|preferences).
+	 * @return string One of granted|denied|unknown.
+	 */
+	public static function choice( $category ) {
+		if ( ! self::is_consent_api_present() || ! function_exists( 'wp_get_consent_type' ) ) {
+			return self::STATE_UNKNOWN;
+		}
+		$type = wp_get_consent_type();
+		if ( empty( $type ) || ! is_string( $type ) ) {
+			return self::STATE_UNKNOWN;
+		}
+		$cookie = self::consent_cookie( $category );
+		if ( 'deny' === $cookie ) {
+			return self::STATE_DENIED;
+		}
+		if ( 'optin' === $type ) {
+			return wp_has_consent( $category ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
+		}
+		// optout or an unknown type: the visitor must have said "allow" themselves.
+		return ( 'allow' === $cookie && wp_has_consent( $category ) ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
+	}
+
+	/**
+	 * @param string $category
+	 * @return string|null The visitor's stored 'allow'|'deny' for the category, null when unset.
+	 */
+	private static function consent_cookie( $category ) {
+		$name = self::cookie_prefix() . '_' . $category;
+		if ( ! isset( $_COOKIE[ $name ] ) || ! is_string( $_COOKIE[ $name ] ) ) {
+			return null;
+		}
+		// Exact strings, as the API itself writes and compares them.
+		$value = $_COOKIE[ $name ]; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared to two literals below, never stored or output.
+		return ( 'allow' === $value || 'deny' === $value ) ? $value : null;
+	}
+
+	/**
+	 * The WP Consent API's cookie prefix: filter `wp_consent_cookie_prefix`,
+	 * default `wp_consent` (wp-consent-level-api inc/class-wp-consent-api-config.php
+	 * consent_cookie_prefix(); the cookie is "{prefix}_{category}" with value
+	 * 'allow' or 'deny', inc/api-functions.php wp_set_consent()).
+	 *
+	 * @return string
+	 */
+	public static function cookie_prefix() {
+		$prefix = function_exists( 'apply_filters' ) ? apply_filters( 'wp_consent_cookie_prefix', 'wp_consent' ) : 'wp_consent';
+		return ( is_string( $prefix ) && '' !== $prefix ) ? $prefix : 'wp_consent';
+	}
+
+	/**
+	 * @return bool True only when a consent plugin is active, has set a consent
+	 *              type, and the visitor explicitly allowed 'statistics'.
 	 */
 	public static function is_tracking_allowed() {
-		if ( ! self::is_consent_api_present() ) {
-			return false;
-		}
-		return (bool) wp_has_consent( 'statistics' );
+		return self::STATE_GRANTED === self::choice( 'statistics' );
 	}
 
 	/**
@@ -110,10 +181,7 @@ class Aopy_Consent {
 	 * @return bool
 	 */
 	public static function is_click_id_capture_allowed() {
-		if ( ! self::is_consent_api_present() ) {
-			return false;
-		}
-		return (bool) wp_has_consent( 'marketing' );
+		return self::STATE_GRANTED === self::choice( 'marketing' );
 	}
 
 	/**
@@ -131,9 +199,10 @@ class Aopy_Consent {
 	 * is not stated and stays unknown server-side.
 	 *
 	 * Same honesty rule as state(): a bare `false` from wp_has_consent() is
-	 * "unknown" (banner still open OR declined -- indistinguishable here),
-	 * and a purpose is 'denied' only for the statistics withdrawal this
-	 * plugin watched happen. Without the consent API every purpose is unknown.
+	 * "unknown" (banner still open OR declined -- indistinguishable here), and
+	 * a purpose is 'denied' only for an explicit "deny" choice (choice()) or
+	 * the statistics withdrawal this plugin watched happen. Without a consent
+	 * plugin that set a consent type, every purpose is unknown (R2-5).
 	 *
 	 * @return array {an, ad, pz} of granted|denied|unknown.
 	 */
@@ -144,8 +213,8 @@ class Aopy_Consent {
 		}
 		return array(
 			'an' => $an,
-			'ad' => wp_has_consent( 'marketing' ) ? self::STATE_GRANTED : self::STATE_UNKNOWN,
-			'pz' => wp_has_consent( 'preferences' ) ? self::STATE_GRANTED : self::STATE_UNKNOWN,
+			'ad' => self::choice( 'marketing' ),
+			'pz' => self::choice( 'preferences' ),
 		);
 	}
 
@@ -204,8 +273,13 @@ class Aopy_Consent {
 	 * @return string One of granted|denied|unknown.
 	 */
 	public static function state() {
-		if ( self::is_tracking_allowed() ) {
+		$statistics = self::choice( 'statistics' );
+		if ( self::STATE_GRANTED === $statistics ) {
 			return self::STATE_GRANTED;
+		}
+		// An explicit "deny" under a set consent type is a stated refusal (R2-5).
+		if ( self::STATE_DENIED === $statistics ) {
+			return self::STATE_DENIED;
 		}
 		// A withdrawal ALREADY delivered this session is still a refusal.
 		// sync() clears SESSION_GRANTED_KEY when it delivers one, so reading

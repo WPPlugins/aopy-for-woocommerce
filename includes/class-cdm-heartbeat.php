@@ -28,8 +28,10 @@
  * ============================================================================
  * Sent: plugin/WooCommerce/WordPress/PHP versions, the site URL, whether HPOS
  * is on, whether a WP Consent API plugin is present, whether the checkout
- * opt-in is enabled, and the timestamp of the last successful send. That is an
- * installation profile.
+ * opt-in is enabled, and the timestamp of the last successful send. Since
+ * 1.9.0 also the shop's currency, time zone and site title, and whether this
+ * install can run Aopy's coupon commands (`store`, see store_block()). That is
+ * an installation profile.
  *
  * NOT sent: any shopper, order, product, email, or count of any of them. This
  * request describes the software, never the store's customers. It is also the
@@ -70,8 +72,28 @@ class Aopy_Heartbeat {
 	/** Shortest gap between two order-triggered heartbeats. */
 	const AFTER_ORDER_THROTTLE_SECONDS = 21600; // 6 hours.
 
+	/**
+	 * 1.9.0: the plugin version the last request saw. Autoloaded, so the check
+	 * on every request reads memory, never the database.
+	 */
+	const OPTION_VERSION_SEEN = 'aopy_version_seen';
+
+	/** 1.9.0: why Aopy refused to connect this store through the plugin, as Aopy said it. */
+	const OPTION_CONNECT_REFUSED = 'aopy_connect_refused';
+
+	/** 1.9.0: how Aopy reads this store's data, when Aopy says ('plugin' or 'rest'). */
+	const OPTION_DATA_PATH = 'aopy_data_path';
+
+	/** 1.9.0: until when the `store` block is left out because Aopy refused it. */
+	const OPTION_STORE_OFF_UNTIL = 'aopy_store_block_off_until';
+
 	public static function init() {
 		add_action( self::HOOK, array( __CLASS__, 'send' ) );
+
+		// A plugin UPDATE fires no activation hook, and upgrader_process_complete
+		// runs the OLD code during the update (1.8 never knew 1.9 exists), so the
+		// new version notices itself on its first request instead.
+		add_action( 'init', array( __CLASS__, 'maybe_note_version_change' ) );
 
 		// Self-healing schedule: registered from init() rather than only from
 		// the activation hook, so a store whose Action Scheduler tables were
@@ -89,6 +111,34 @@ class Aopy_Heartbeat {
 	/** Called from the activation hook in the main plugin file. */
 	public static function mark_due() {
 		update_option( self::OPTION_DUE, '1', false );
+	}
+
+	/**
+	 * Runs on every request (init), so it costs one autoloaded option read and
+	 * nothing else. On the first request after the version changed it records
+	 * the new version and asks for one heartbeat: in wp-admin through the due
+	 * flag (admin_init drains it in the same request); on the storefront through
+	 * an Action Scheduler action, because a shopper's request never waits for
+	 * Aopy. Without Action Scheduler the due flag waits for the next admin visit.
+	 */
+	public static function maybe_note_version_change() {
+		if ( AOPY_WOOCOMMERCE_VERSION === (string) get_option( self::OPTION_VERSION_SEEN, '' ) ) {
+			return;
+		}
+		update_option( self::OPTION_VERSION_SEEN, AOPY_WOOCOMMERCE_VERSION, true );
+		if ( ! Aopy_Api_Client::is_configured() ) {
+			return;
+		}
+		$is_admin = function_exists( 'is_admin' ) && is_admin();
+		if ( ! $is_admin && function_exists( 'as_enqueue_async_action' ) && function_exists( 'as_has_scheduled_action' ) ) {
+			// Its own args, so it is told apart from the daily recurring action
+			// (args array()), which is always pending.
+			if ( ! as_has_scheduled_action( self::HOOK, array( 'version_change' ), self::GROUP ) ) {
+				as_enqueue_async_action( self::HOOK, array( 'version_change' ), self::GROUP );
+			}
+			return;
+		}
+		self::mark_due();
 	}
 
 	public static function maybe_send_due() {
@@ -137,7 +187,18 @@ class Aopy_Heartbeat {
 			return;
 		}
 
-		$result = Aopy_Api_Client::heartbeat( self::build_body() );
+		$body   = self::build_body();
+		$result = Aopy_Api_Client::heartbeat( $body );
+
+		// An Aopy that predates the `store` block refuses the whole body (its
+		// schema is strict). The heartbeat itself must still arrive, so the same
+		// body goes once more without the block, and the block stays off for a
+		// day before it is offered again.
+		if ( isset( $body['store'] ) && ! is_wp_error( $result ) && 400 === (int) wp_remote_retrieve_response_code( $result ) ) {
+			update_option( self::OPTION_STORE_OFF_UNTIL, time() + DAY_IN_SECONDS, false );
+			unset( $body['store'] );
+			$result = Aopy_Api_Client::heartbeat( $body );
+		}
 
 		// Recorded even on failure: "last heartbeat attempted" is what stops
 		// maybe_send_after_order() from retrying on every single order while
@@ -165,7 +226,7 @@ class Aopy_Heartbeat {
 	 *               this array is the contract, not a superset of it.
 	 */
 	public static function build_body() {
-		return array(
+		$body = array(
 			'plugin_version'         => AOPY_WOOCOMMERCE_VERSION,
 			'wc_version'             => defined( 'WC_VERSION' ) ? WC_VERSION : '',
 			'wp_version'             => (string) get_bloginfo( 'version' ),
@@ -176,6 +237,60 @@ class Aopy_Heartbeat {
 			'checkout_optin_enabled' => Aopy_Optin::is_enabled(),
 			'last_send_ok_at'        => Aopy_Api_Client::last_send_ok_at(),
 		);
+		$off_until = (int) get_option( self::OPTION_STORE_OFF_UNTIL, 0 );
+		if ( $off_until <= time() ) {
+			$body['store'] = self::store_block();
+		}
+		return $body;
+	}
+
+	/**
+	 * 1.9.0: the shop facts Aopy needs to connect a store whose own REST API a
+	 * firewall blocks (a signed heartbeat is then the connect). Software and shop
+	 * settings only: never a shopper, an order or a count.
+	 *
+	 * The time zone is wp_timezone_string(), never the timezone_string option
+	 * (empty on a site set to a UTC offset): Aopy writes coupon expiry dates in
+	 * this zone, and WooCommerce reads a date without a zone as this zone.
+	 *
+	 * @return array { currency: string|null, timezone, site_title, capabilities[] }
+	 */
+	public static function store_block() {
+		$currency = function_exists( 'get_woocommerce_currency' ) ? (string) get_woocommerce_currency() : '';
+		$timezone = function_exists( 'wp_timezone_string' ) ? (string) wp_timezone_string() : '';
+		$title    = wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
+		return array(
+			'currency'     => preg_match( '/^[A-Z]{3}$/', $currency ) ? $currency : null,
+			'timezone'     => self::utf16_truncate( $timezone, 64 ),
+			'site_title'   => self::utf16_truncate( $title, 200 ),
+			'capabilities' => class_exists( 'Aopy_Commands' ) ? Aopy_Commands::capabilities() : array(),
+		);
+	}
+
+	/**
+	 * Cuts a string to at most $max UTF-16 units, the unit Aopy's length limit
+	 * counts (an emoji is two). Never splits a character; invalid UTF-8 becomes ''.
+	 *
+	 * @param string $value
+	 * @param int    $max
+	 * @return string
+	 */
+	public static function utf16_truncate( $value, $max ) {
+		$chars = preg_split( '//u', $value, -1, PREG_SPLIT_NO_EMPTY );
+		if ( false === $chars ) {
+			return '';
+		}
+		$out   = '';
+		$units = 0;
+		foreach ( $chars as $char ) {
+			$len = strlen( $char ) >= 4 ? 2 : 1;
+			if ( $units + $len > $max ) {
+				break;
+			}
+			$units += $len;
+			$out   .= $char;
+		}
+		return $out;
 	}
 
 	/**
@@ -184,6 +299,22 @@ class Aopy_Heartbeat {
 	private static function apply_response( $parsed ) {
 		$linked = ! empty( $parsed['integration_linked'] );
 		update_option( self::OPTION_LINKED, $linked ? '1' : '0', false );
+
+		// 1.9.0: Aopy says why it did not connect this store through the plugin
+		// (unsigned, host_mismatch, no_currency, store_connected_elsewhere, ...).
+		// Stored as Aopy sent it, bounded; absent means nothing was refused.
+		$refused = ( isset( $parsed['connect_refused'] ) && is_string( $parsed['connect_refused'] ) )
+			? substr( sanitize_text_field( $parsed['connect_refused'] ), 0, 64 )
+			: '';
+		self::store_if_changed( self::OPTION_CONNECT_REFUSED, $refused );
+
+		$data_path = ( isset( $parsed['data_path'] ) && in_array( $parsed['data_path'], array( 'plugin', 'rest' ), true ) ) ? $parsed['data_path'] : '';
+		self::store_if_changed( self::OPTION_DATA_PATH, $data_path );
+
+		// A linked store keeps its command poll alive (a no-op when one is queued).
+		if ( $linked && class_exists( 'Aopy_Commands' ) ) {
+			Aopy_Commands::ensure_scheduled();
+		}
 
 		// A store that is NOT linked to a connected WooCommerce integration gets
 		// no public key, and must not keep using a stale one from a previous
@@ -264,6 +395,73 @@ class Aopy_Heartbeat {
 	public static function last_at() {
 		$value = get_option( self::OPTION_LAST_AT, '' );
 		return ( is_string( $value ) && '' !== $value ) ? $value : null;
+	}
+
+	/**
+	 * @param string $option
+	 * @param string $value '' deletes the option.
+	 */
+	private static function store_if_changed( $option, $value ) {
+		if ( '' === $value ) {
+			if ( false !== get_option( $option, false ) ) {
+				delete_option( $option );
+			}
+			return;
+		}
+		if ( get_option( $option, '' ) !== $value ) {
+			update_option( $option, $value, false );
+		}
+	}
+
+	/** @return string|null Why Aopy refused a plugin connect, or null when it did not. */
+	public static function connect_refused() {
+		$value = get_option( self::OPTION_CONNECT_REFUSED, '' );
+		return ( is_string( $value ) && '' !== $value ) ? $value : null;
+	}
+
+	/**
+	 * The settings screen's sentence for a refused plugin connect: what
+	 * happened and what the merchant does next. One place for the wording.
+	 *
+	 * @return string|null Null when nothing was refused.
+	 */
+	public static function connect_refused_message() {
+		$reason = self::connect_refused();
+		if ( null === $reason ) {
+			return null;
+		}
+		switch ( $reason ) {
+			case 'unsigned':
+				return __( 'Aopy could not confirm this request came from this plugin. Update the Aopy plugin to the latest version.', 'aopy-for-woocommerce' );
+			case 'host_mismatch':
+				return __( 'Aopy has a different website address for your WooCommerce store than this site. In Aopy, open Integrations > WooCommerce and check the store address.', 'aopy-for-woocommerce' );
+			case 'no_currency':
+				return __( 'Your store has no currency set. Set it in WooCommerce > Settings > General; Aopy checks again within a day.', 'aopy-for-woocommerce' );
+			case 'store_connected_elsewhere':
+				return __( 'This store is already connected to another Aopy workspace. Disconnect it there first, or contact Aopy support.', 'aopy-for-woocommerce' );
+			case 'store_limit':
+				return __( 'Your Aopy workspace already has a connected store, and a workspace holds one store. Disconnect the other store in Aopy first.', 'aopy-for-woocommerce' );
+			case 'flag_off':
+				return __( 'Connecting through this plugin is switched off for your Aopy workspace. Contact Aopy support.', 'aopy-for-woocommerce' );
+			case 'lookup_failed':
+				return __( 'Aopy could not finish connecting this store just now. It tries again by itself within a day; there is nothing to do.', 'aopy-for-woocommerce' );
+			default:
+				/* translators: %s: the short reason code Aopy sent. */
+				return sprintf( __( 'Aopy could not connect this store through the plugin (reason: %s). Contact Aopy support.', 'aopy-for-woocommerce' ), $reason );
+		}
+	}
+
+	/** @return string|null 'plugin' or 'rest' when Aopy said how it reads this store, else null. */
+	public static function data_path() {
+		$value = get_option( self::OPTION_DATA_PATH, '' );
+		return ( is_string( $value ) && '' !== $value ) ? $value : null;
+	}
+
+	/** Forgets what Aopy said about the previous connection (a new key may be a new workspace). */
+	public static function reset_connection_state() {
+		delete_option( self::OPTION_CONNECT_REFUSED );
+		delete_option( self::OPTION_DATA_PATH );
+		delete_option( self::OPTION_STORE_OFF_UNTIL );
 	}
 
 	/** @return string|null The organization's consent mode, as Aopy reports it. */

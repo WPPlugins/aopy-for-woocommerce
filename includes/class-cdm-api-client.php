@@ -113,19 +113,7 @@ class Aopy_Api_Client {
 		}
 
 		$json     = (string) wp_json_encode( $body );
-		$response = self::send_signed( $path, $json );
-
-		// A store with a wrong clock is told the server's time (401 clock_skew).
-		// Learn the offset and resend the SAME body once, re-signed; a still-failing
-		// or unusable answer falls through below and stays retryable (send_failed).
-		$server_now = self::clock_skew_server_time( $response );
-		if ( null !== $server_now ) {
-			$offset = $server_now - time();
-			if ( self::clock_offset() !== $offset ) {
-				update_option( self::OPTION_CLOCK_OFFSET, $offset, false );
-			}
-			$response = self::send_signed( $path, $json );
-		}
+		$response = self::send_with_skew_retry( 'POST', $path, $json );
 
 		if ( is_wp_error( $response ) ) {
 			self::log_error( $path, $response->get_error_message() );
@@ -147,24 +135,64 @@ class Aopy_Api_Client {
 	}
 
 	/**
-	 * One signed POST, stamped with the store clock plus the learned offset.
+	 * One signed request, resent once re-signed when Aopy answers 401 clock_skew.
 	 *
-	 * @param string $path Endpoint path.
-	 * @param string $json The exact body bytes to send and sign.
+	 * A store with a wrong clock is told the server's time. The offset is learned
+	 * and the SAME bytes are resent once; a still-failing or unusable answer is
+	 * returned as is and stays retryable (send_failed).
+	 *
+	 * @param string $method 'POST' or 'GET'.
+	 * @param string $path   Endpoint path.
+	 * @param string $json   The exact body bytes to send and sign ('' for a GET).
 	 * @return array|WP_Error
 	 */
-	private static function send_signed( $path, $json ) {
+	private static function send_with_skew_retry( $method, $path, $json ) {
+		$response   = self::send_signed( $method, $path, $json );
+		$server_now = self::clock_skew_server_time( $response );
+		if ( null !== $server_now ) {
+			$offset = $server_now - time();
+			if ( self::clock_offset() !== $offset ) {
+				update_option( self::OPTION_CLOCK_OFFSET, $offset, false );
+			}
+			$response = self::send_signed( $method, $path, $json );
+		}
+		return $response;
+	}
+
+	/**
+	 * One signed request, stamped with the store clock plus the learned offset.
+	 * A GET signs "<ts>." (an empty body), exactly what the server verifies.
+	 *
+	 * @param string $method 'POST' or 'GET'.
+	 * @param string $path   Endpoint path.
+	 * @param string $json   The exact body bytes to send and sign.
+	 * @return array|WP_Error
+	 */
+	private static function send_signed( $method, $path, $json ) {
+		// X-Aopy-Site-Url (1.9.0): which site sends this, so Aopy can refuse a
+		// cloned site (a staging copy carrying the live key) on the command
+		// routes instead of letting it take the live store's coupons.
+		$auth = array_merge(
+			array(
+				'Authorization'   => 'Bearer ' . self::rest_key(),
+				'X-Aopy-Site-Url' => home_url(),
+			),
+			self::signature_headers( self::rest_key(), (string) self::server_now(), $json )
+		);
+		if ( 'GET' === $method ) {
+			return wp_remote_get(
+				self::base_url() . $path,
+				array(
+					'timeout' => self::TIMEOUT_SECONDS,
+					'headers' => $auth,
+				)
+			);
+		}
 		return wp_remote_post(
 			self::base_url() . $path,
 			array(
 				'timeout' => self::TIMEOUT_SECONDS,
-				'headers' => array_merge(
-					array(
-						'Content-Type'  => 'application/json',
-						'Authorization' => 'Bearer ' . self::rest_key(),
-					),
-					self::signature_headers( self::rest_key(), (string) ( time() + self::clock_offset() ), $json )
-				),
+				'headers' => array_merge( array( 'Content-Type' => 'application/json' ), $auth ),
 				'body'    => $json,
 			)
 		);
@@ -174,6 +202,11 @@ class Aopy_Api_Client {
 	private static function clock_offset() {
 		$value = get_option( self::OPTION_CLOCK_OFFSET, 0 );
 		return is_numeric( $value ) ? (int) $value : 0;
+	}
+
+	/** @return int Aopy's clock as best this store knows it: local time plus the learned offset. */
+	public static function server_now() {
+		return time() + self::clock_offset();
 	}
 
 	/**
@@ -656,6 +689,36 @@ class Aopy_Api_Client {
 	 */
 	public static function heartbeat( $body ) {
 		return self::post( '/api/track/plugin-heartbeat', $body );
+	}
+
+	/**
+	 * Asks Aopy for this store's next command (1.9.0, Aopy_Commands). Signed
+	 * like every other call. Deliberately NOT through post(): its answer never
+	 * touches the last-send diagnostics, because a server that does not have the
+	 * route yet answers 404 and that must not paint the settings screen red on
+	 * a store whose orders are all arriving.
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function poll_commands() {
+		if ( ! self::is_configured() ) {
+			return new WP_Error( 'aopy_not_configured', 'Aopy: REST key is not configured (Settings > Aopy).' );
+		}
+		return self::send_with_skew_retry( 'GET', '/api/track/plugin-commands', '' );
+	}
+
+	/**
+	 * Reports what this store did with one command. Same diagnostics rule as
+	 * poll_commands().
+	 *
+	 * @param array $body { id, accepted[], rejected[], skipped[] }.
+	 * @return array|WP_Error
+	 */
+	public static function post_command_result( $body ) {
+		if ( ! self::is_configured() ) {
+			return new WP_Error( 'aopy_not_configured', 'Aopy: REST key is not configured (Settings > Aopy).' );
+		}
+		return self::send_with_skew_retry( 'POST', '/api/track/plugin-commands/result', (string) wp_json_encode( $body ) );
 	}
 
 	private static function log_error( $path, $message ) {

@@ -58,6 +58,9 @@ if ( function_exists( 'as_unschedule_all_actions' ) ) {
 	as_unschedule_all_actions( 'aopy_retry_order_send' );
 	as_unschedule_all_actions( 'aopy_retry_refund_send' );
 	as_unschedule_all_actions( 'aopy_send_queued' );
+	// Coupon-command poll chain and verdict retries (class-cdm-commands.php, 1.9.0).
+	as_unschedule_all_actions( 'aopy_command_poll' );
+	as_unschedule_all_actions( 'aopy_command_result' );
 }
 
 // Queued storefront sends keep their body in one `aopy_sq_<job>` option each
@@ -105,6 +108,14 @@ $aopy_options = array(
 	'aopy_last_heartbeat_at',
 	'aopy_site_url_mismatch',
 	'aopy_heartbeat_due',
+	'aopy_version_seen',
+	'aopy_connect_refused',
+	'aopy_data_path',
+	'aopy_store_block_off_until',
+	// Coupon commands: poll backoff, recent verdicts, run lock (class-cdm-commands.php).
+	'aopy_cmd_backoff',
+	'aopy_cmd_done',
+	'aopy_cmd_lock',
 	// Web-push service-worker rewrite rule version (class-cdm-push-sw.php).
 	'aopy_push_sw_rules_version',
 );

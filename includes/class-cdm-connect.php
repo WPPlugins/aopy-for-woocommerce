@@ -250,14 +250,30 @@ class Aopy_Connect {
 			: '';
 		update_option( 'aopy_connected_org', $org_name, false );
 
-		// Marks the heartbeat due for the NEXT admin request rather than
-		// calling Aopy_Heartbeat::send() here -- this request already made
-		// one outbound call, and the activation flow already proves "due
-		// flag, drained next request" converges the status panel within one
-		// more page view.
-		Aopy_Heartbeat::mark_due();
+		self::after_key_claimed();
 
 		self::redirect_with_result( true, '' );
+	}
+
+	/**
+	 * After a claimed key is stored.
+	 *
+	 * The heartbeat is marked due rather than sent here: this request already
+	 * made one outbound call, and the redirect below lands on this plugin's
+	 * settings page, whose admin_init drains the flag at once. That signed
+	 * heartbeat (1.9.0, with the `store` block) is the connect event for a shop
+	 * Aopy cannot reach; the claim itself carries no signature and never
+	 * connects anything.
+	 *
+	 * What Aopy said about the previous key (a refused connect, the command
+	 * poll's backoff) is forgotten: the new key may belong to another workspace.
+	 */
+	public static function after_key_claimed() {
+		Aopy_Heartbeat::reset_connection_state();
+		if ( class_exists( 'Aopy_Commands' ) ) {
+			Aopy_Commands::reset_state();
+		}
+		Aopy_Heartbeat::mark_due();
 	}
 
 	/**

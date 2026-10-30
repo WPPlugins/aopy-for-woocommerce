@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.1
-Stable tag: 1.8.1
+Stable tag: 1.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,7 +50,9 @@ This plugin is an interface to **Aopy**, a third-party marketing service at [aop
 
 **Data sent to Aopy when a shopper ticks the checkout opt-in box:** their email address, name and phone number as entered on the order, together with the order number and your store address, recorded as the source of their consent.
 
-**Data sent about your installation, daily:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in is enabled, and when this plugin last successfully reached Aopy. This describes the software, never your shoppers.
+**Data sent about your installation, daily and after each plugin update:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, your store's currency, time zone and site title, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in is enabled, whether this plugin can create discount codes for Aopy, and when this plugin last successfully reached Aopy. This describes the software and your store's settings, never your shoppers.
+
+**Discount codes:** once your store is connected, the plugin asks Aopy about every 15 minutes (every 30 seconds while codes are waiting) whether there are discount codes to create for your campaigns or automations. These requests carry only your REST key and a signature. When Aopy answers with codes, the plugin creates them as WooCommerce coupons with exactly the limits Aopy sent (discount, expiry date, one use per code, minimum order), then tells Aopy which codes were created, which were refused and which it did not get to. Nothing is downloaded and run: Aopy can only ask for coupons.
 
 No payment details are ever transmitted, and no browsing history is collected by this plugin. The plugin sends nothing at all until you enter a valid REST key.
 
@@ -99,6 +101,11 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.9.0 =
+* Added: stores whose firewall blocks Aopy (for example Cloudflare's bot protection) can now connect through this plugin. After you connect, the plugin tells Aopy your store's currency, time zone and name, and Aopy finishes the connection without needing to reach your store.
+* Added: discount codes for your Aopy campaigns and automations are now created by the plugin itself, inside your store, so they work even when your firewall blocks Aopy. The plugin checks for new codes about every 15 minutes in the background; your shoppers never wait for it.
+* Improved: after an update, the plugin tells Aopy its new version on its own, instead of waiting up to a day.
 
 = 1.8.1 =
 * Fixed: the plugin no longer treats the mere presence of the WP Consent API as visitor consent. Before, a store with the API installed but no cookie banner configured (or an opt-out banner where the visitor had not chosen yet) could send visitors' analytics, marketing and preferences as "granted". Now a purpose counts as granted only when your cookie banner has set a consent type and the visitor explicitly allowed that purpose; a refusal is recorded as a refusal, and anything not answered stays unknown, so Aopy applies your strict consent mode. Each purpose is read on its own: allowing statistics does not allow marketing.

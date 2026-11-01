@@ -2,12 +2,12 @@
 /**
  * Plugin Name: Aopy for WooCommerce
  * Description: Connects your WooCommerce store to Aopy (aopy.com) for email marketing, abandoned-cart recovery and automation. Adds a checkout newsletter opt-in and one-click cart-recovery links, and reports orders and refunds server-side. GDPR-aware via the WP Consent API.
- * Version: 1.9.0
+ * Version: 1.9.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
  * WC requires at least: 8.0
- * WC tested up to: 11.1
+ * WC tested up to: 11.2
  * Author: Aopy
  * Author URI: https://aopy.com
  * License: GPL v2 or later
@@ -108,7 +108,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AOPY_WOOCOMMERCE_VERSION', '1.9.0' );
+define( 'AOPY_WOOCOMMERCE_VERSION', '1.9.1' );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_FILE', __FILE__ );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -117,12 +117,19 @@ define( 'AOPY_WOOCOMMERCE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
  * before WooCommerce itself finishes loading. FeaturesUtil may not exist yet
  * at plugin-load time on an older WooCommerce, hence the class_exists guard
  * (never a hard dependency the whole plugin file would fatal on).
+ *
+ * cart_checkout_blocks (1.9.1): the opt-in is a registered Additional Checkout
+ * Field, and the order hooks cover the Store API. Proven in WordPress
+ * Playground on WooCommerce 11.2.1 before declaring: a ticked box on the block
+ * checkout saved `_wc_other/aopy/marketing-optin` = 1 and `_aopy_optin` = yes,
+ * an unticked one saved neither.
  */
 add_action(
 	'before_woocommerce_init',
 	function() {
 		if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
 			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', __FILE__, true );
 		}
 	}
 );

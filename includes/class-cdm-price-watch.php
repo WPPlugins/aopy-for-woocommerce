@@ -28,15 +28,28 @@
  * client-side, after load), so `$product->get_id()` already IS that id.
  *
  * ============================================================================
- * WHY GATED ON THE TRACKER HANDLE, NOT RE-TESTED CONDITIONS
+ * WHY GATED ON THE TRACKER'S OWN GATE, NOT RE-TESTED CONDITIONS
  * ============================================================================
- * Same pattern as Aopy_Popups::assert_page_type(): re-deriving "is the
- * tracker allowed to load" here would be a second copy of
- * Aopy_Tracker_Script::enqueue()'s gate that could silently drift from it.
- * wp_script_is() asks whether that class actually decided to enqueue --
+ * Re-deriving "is the tracker allowed to load" here would be a second copy of
+ * the tracker's gate that could silently drift from it, so the button asks
+ * Aopy_Tracker_Script::should_load(), the same function enqueue() asks --
  * tracking disabled, consent not yet allowed, or no public key yet all
- * answer the same way here as they do for the tracker itself, for free. No
- * button is better than a button whose one click throws into the console.
+ * answer the same way here as they do for the tracker itself. No button is
+ * better than a button whose one click throws into the console. Until 1.9.0
+ * it asked wp_script_is() instead, which is always false on a block theme:
+ * the product template renders before wp_head enqueues anything.
+ *
+ * ============================================================================
+ * WHERE IT RENDERS: CLASSIC AND BLOCK THEMES (1.9.1)
+ * ============================================================================
+ * A classic theme gets it from woocommerce_single_product_summary. A block
+ * theme (Twenty Twenty-Five, the WordPress default) renders a block template,
+ * so the button is appended to the add-to-cart block instead, directly under
+ * it. A block theme whose product template is WooCommerce's "Classic
+ * Template" block renders the classic PHP template, so there the summary
+ * action prints it, as on a classic theme. Measured in WordPress Playground (WP 7.1.4, WooCommerce 11.2.1): 1.9.0
+ * showed no button on a block theme. A once-per-product guard keeps it to one
+ * button whatever fires.
  *
  * ============================================================================
  * WHAT A CLICK DOES, AND WHY THE COPY NEVER LIES
@@ -62,7 +75,66 @@ class Aopy_Price_Watch {
 		// 35: after WooCommerce's own add-to-cart form (30), before the
 		// default product meta line (40) -- directly under the button a
 		// shopper who wants this was just looking at.
-		add_action( 'woocommerce_single_product_summary', array( __CLASS__, 'render_button' ), 35 );
+		add_action( 'woocommerce_single_product_summary', array( __CLASS__, 'render_in_summary' ), 35 );
+		// Block themes: the add-to-cart block of the single-product template.
+		add_filter( 'render_block_woocommerce/add-to-cart-form', array( __CLASS__, 'append_to_block' ), 10, 3 );
+		add_filter( 'render_block_woocommerce/add-to-cart-with-options', array( __CLASS__, 'append_to_block' ), 10, 3 );
+	}
+
+	/**
+	 * Classic themes, and block themes whose product template is WooCommerce's
+	 * "Classic Template" block (it renders the classic PHP template, with no
+	 * add-to-cart block to append to). On a block template WooCommerce's
+	 * compatibility layer also fires this action, but between the price and
+	 * the add-to-cart form (seen live on WC 11.2.1), so there the block filter
+	 * places it instead.
+	 */
+	public static function render_in_summary() {
+		if ( function_exists( 'wp_is_block_theme' ) && wp_is_block_theme() && ! self::is_legacy_template() ) {
+			return;
+		}
+		self::render_button();
+	}
+
+	/**
+	 * Whether the block template this request renders holds WooCommerce's
+	 * "Classic Template" block. Read from the template WordPress resolved,
+	 * not guessed from the theme.
+	 *
+	 * @return bool
+	 */
+	private static function is_legacy_template() {
+		$template = isset( $GLOBALS['_wp_current_template_content'] ) ? $GLOBALS['_wp_current_template_content'] : '';
+		return is_string( $template ) && function_exists( 'has_block' ) && has_block( 'woocommerce/legacy-template', $template );
+	}
+
+	/** @var array<int,bool> Product ids whose button this request already printed. */
+	private static $rendered = array();
+
+	/**
+	 * Appends the button under the add-to-cart block of the product page
+	 * itself, never under a block that shows some other product.
+	 *
+	 * @param string        $content
+	 * @param array         $parsed_block
+	 * @param WP_Block|null $instance
+	 * @return string
+	 */
+	public static function append_to_block( $content, $parsed_block = array(), $instance = null ) {
+		if ( ! function_exists( 'is_product' ) || ! is_product() ) {
+			return $content;
+		}
+		$product_id = ( $instance && ! empty( $instance->context['postId'] ) ) ? (int) $instance->context['postId'] : (int) get_queried_object_id();
+		if ( $product_id !== (int) get_queried_object_id() ) {
+			return $content;
+		}
+		$product = wc_get_product( $product_id );
+		if ( ! $product instanceof WC_Product ) {
+			return $content;
+		}
+		ob_start();
+		self::render_button( $product );
+		return $content . ob_get_clean();
 	}
 
 	/**
@@ -75,25 +147,29 @@ class Aopy_Price_Watch {
 		wp_register_script( self::HANDLE, false, array( Aopy_Tracker_Script::HANDLE ), AOPY_WOOCOMMERCE_VERSION, true );
 	}
 
-	public static function render_button() {
-		if ( ! get_option( 'aopy_tracking_enabled', true ) ) {
-			return;
-		}
-
+	/**
+	 * @param WC_Product|string $product The block path passes the product; the
+	 *                                   classic action passes nothing (WordPress
+	 *                                   hands an empty string), so the global is used.
+	 */
+	public static function render_button( $product = null ) {
 		// See this file's header for why this is asked rather than re-tested.
-		if ( ! wp_script_is( Aopy_Tracker_Script::HANDLE, 'enqueued' ) ) {
+		if ( ! Aopy_Tracker_Script::should_load() ) {
 			return;
 		}
 
-		global $product;
+		if ( ! $product instanceof WC_Product ) {
+			$product = isset( $GLOBALS['product'] ) ? $GLOBALS['product'] : null;
+		}
 		if ( ! $product instanceof WC_Product ) {
 			return;
 		}
 
-		$product_id = $product->get_id();
-		if ( ! $product_id ) {
+		$product_id = (int) $product->get_id();
+		if ( ! $product_id || isset( self::$rendered[ $product_id ] ) ) {
 			return;
 		}
+		self::$rendered[ $product_id ] = true;
 
 		$dom_id    = 'aopy-price-watch-' . (int) $product_id;
 		$status_id = $dom_id . '-status';
@@ -108,6 +184,11 @@ class Aopy_Price_Watch {
 			<span id="<?php echo esc_attr( $status_id ); ?>" class="aopy-price-watch-status" aria-live="polite"></span>
 		</div>
 		<?php
+		// A block theme renders this before wp_enqueue_scripts has run, and an
+		// inline script added to an unregistered handle is silently dropped.
+		if ( ! wp_script_is( self::HANDLE, 'registered' ) ) {
+			self::register_script();
+		}
 		wp_enqueue_script( self::HANDLE );
 		wp_add_inline_script( self::HANDLE, self::build_inline_script( $dom_id, $status_id, (string) $product_id ) );
 	}

@@ -165,7 +165,7 @@ class Aopy_Connect {
 	 * overwhelmingly common case: every normal page view of Settings > Aopy).
 	 */
 	public static function maybe_claim_code() {
-		if ( ! isset( $_GET['aopy_code'] ) ) {
+		if ( ! isset( $_GET['aopy_code'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- presence check; the code is verified below.
 			return;
 		}
 
@@ -176,9 +176,9 @@ class Aopy_Connect {
 			return;
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- this
-		// IS the credential check: the code is worthless without the nonce
+		// This IS the credential check: the code is worthless without the nonce
 		// this exact install stored, verified server-side below.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$code = sanitize_text_field( wp_unslash( $_GET['aopy_code'] ) );
 		if ( ! preg_match( self::CODE_PATTERN, $code ) ) {
 			self::redirect_with_result( false, 'claim_failed' );

@@ -91,9 +91,17 @@ class Aopy_Tracker_Script {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue' ) );
 	}
 
-	public static function enqueue() {
+	/**
+	 * Whether this request loads the tracker. The one copy of the gate:
+	 * enqueue() and Aopy_Price_Watch both ask it. A block theme renders the
+	 * product template BEFORE wp_head, so a button there cannot wait to see
+	 * whether enqueue() ran (1.9.1).
+	 *
+	 * @return bool
+	 */
+	public static function should_load() {
 		if ( ! get_option( 'aopy_tracking_enabled', true ) ) {
-			return;
+			return false;
 		}
 
 		// Called, not assumed. It answers true unconditionally today -- the SDK
@@ -101,18 +109,20 @@ class Aopy_Tracker_Script {
 		// would change if that ever stopped being right, rather than a rule
 		// living only in a comment.
 		if ( ! Aopy_Consent::is_behavioral_js_allowed() ) {
+			return false;
+		}
+
+		// No public key: not linked yet, or the heartbeat has not answered.
+		return Aopy_Heartbeat::public_key() && '' !== Aopy_Heartbeat::app_base_url();
+	}
+
+	public static function enqueue() {
+		if ( ! self::should_load() ) {
 			return;
 		}
 
 		$public_key = Aopy_Heartbeat::public_key();
-		if ( ! $public_key ) {
-			return; // Not linked yet, or the heartbeat has not answered.
-		}
-
-		$app_url = Aopy_Heartbeat::app_base_url();
-		if ( '' === $app_url ) {
-			return;
-		}
+		$app_url    = Aopy_Heartbeat::app_base_url();
 
 		// A registered handle with no src is WordPress' own way to print inline
 		// JavaScript. in_footer = false: the loader belongs in <head> so the

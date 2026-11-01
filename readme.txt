@@ -5,8 +5,8 @@ Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
-WC tested up to: 11.1
-Stable tag: 1.9.0
+WC tested up to: 11.2
+Stable tag: 1.9.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -101,6 +101,11 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.9.1 =
+* Fixed: the "Notify me when the price drops" button now shows on product pages of block themes such as Twenty Twenty-Five, the WordPress default. Before, it showed only on classic themes.
+* Improved: the plugin now tells WooCommerce it works with the block Cart and Checkout. The newsletter checkbox at checkout already worked there; this only removes the "not confirmed" mark.
+* Tested with WordPress 7.1 and WooCommerce 11.2.
 
 = 1.9.0 =
 * Added: stores whose firewall blocks Aopy (for example Cloudflare's bot protection) can now connect through this plugin. After you connect, the plugin tells Aopy your store's currency, time zone and name, and Aopy finishes the connection without needing to reach your store.

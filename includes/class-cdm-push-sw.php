@@ -70,7 +70,7 @@ class Aopy_Push_SW {
 			return;
 		}
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
+			define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the shared constant cache plugins read.
 		}
 		status_header( 200 );
 		header( 'Content-Type: application/javascript; charset=utf-8' );

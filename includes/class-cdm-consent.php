@@ -160,6 +160,7 @@ class Aopy_Consent {
 	 * @return string
 	 */
 	public static function cookie_prefix() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- the WP Consent API's own filter, read, not invented.
 		$prefix = function_exists( 'apply_filters' ) ? apply_filters( 'wp_consent_cookie_prefix', 'wp_consent' ) : 'wp_consent';
 		return ( is_string( $prefix ) && '' !== $prefix ) ? $prefix : 'wp_consent';
 	}

@@ -93,7 +93,7 @@ class Aopy_Settings_Status {
 	 * @return array{status:string,message:string}|null
 	 */
 	private static function connect_result_notice() {
-		if ( ! isset( $_GET['aopy_connected'] ) ) {
+		if ( ! isset( $_GET['aopy_connected'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only presence check.
 			return null;
 		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only render; picks between two fixed strings, nothing is written.

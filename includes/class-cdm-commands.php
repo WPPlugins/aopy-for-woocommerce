@@ -603,7 +603,13 @@ class Aopy_Commands {
 	 * @return int
 	 */
 	private static function jitter( $seconds, $spread ) {
-		$factor = 1 + ( mt_rand( -1000, 1000 ) / 1000 ) * $spread;
+		// random_int, not mt_rand (Plugin Check error); wp_rand absint()s a negative bound, so shift it.
+		try {
+			$r = random_int( -1000, 1000 );
+		} catch ( Exception $e ) {
+			$r = wp_rand( 0, 2000 ) - 1000;
+		}
+		$factor = 1 + ( $r / 1000 ) * $spread;
 		return max( 1, (int) round( $seconds * $factor ) );
 	}
 

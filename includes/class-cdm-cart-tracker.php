@@ -29,6 +29,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Aopy_Cart_Tracker {
 
 	/**
+	 * Unix time of the last SUCCESSFUL heartbeat that stated the consent mode,
+	 * written by Aopy_Heartbeat (not aopy_last_heartbeat_at, which is stamped on
+	 * failure too). Absent until the first such heartbeat after the 1.10.1
+	 * update: server_drops_it() never skips before it.
+	 */
+	const OPTION_CONSENT_MODE_AT = 'aopy_consent_mode_at';
+
+	/** The daily heartbeat plus 2 h of scheduler slack. */
+	const MODE_FRESH_SECONDS = 93600;
+
+	/**
 	 * Quantity increases seen in this request, by cart item key, waiting for
 	 * `shutdown`. WC_Cart::add_to_cart() on an item ALREADY in the cart calls
 	 * set_quantity() -- which fires woocommerce_after_cart_item_quantity_update
@@ -204,10 +215,12 @@ class Aopy_Cart_Tracker {
 		// so the whole feature was dark on the majority of installs. The event
 		// is now sent with the shopper's real answer in the envelope, and
 		// Aopy's per-organization consent mode decides whether it is stored.
-		// Under the default `strict` mode an `unknown` batch is still dropped --
-		// but now it is dropped by a rule the merchant configured and can see,
-		// with a consent-ledger row, instead of by a silent client-side branch.
+		// The one exception is server_drops_it() below.
 		$consent = Aopy_Consent::sync( $aid );
+
+		if ( self::server_drops_it( $consent ) ) {
+			return;
+		}
 
 		if ( ! $aid ) {
 			// No WooCommerce session available (should not normally happen
@@ -254,6 +267,34 @@ class Aopy_Cart_Tracker {
 			),
 			$consent
 		);
+	}
+
+	/**
+	 * R1-12: whether Aopy is certain to drop this cart event unread. Its strict
+	 * mode stores only `granted` (src/lib/tracking/consent.ts:515-522) and
+	 * records nothing for `unknown`, and without the WP Consent API this plugin
+	 * can only ever say `unknown`. Queuing it anyway cost the store about 11
+	 * queries and 3 writes per cart action, plus a job and a POST.
+	 *
+	 * Any doubt sends, as before: the API present (a banner may still grant),
+	 * a `denied` (the server records it), or a mode that is not a strict one
+	 * Aopy confirmed to a linked store in a successful heartbeat within
+	 * MODE_FRESH_SECONDS. A merchant who leaves strict therefore loses cart
+	 * events for at most that long, and never while heartbeats fail. Cart
+	 * events only: checkout and orders go through Aopy_Order_Tracker untouched.
+	 *
+	 * @param string $consent What Aopy_Consent::sync() answered.
+	 * @return bool
+	 */
+	private static function server_drops_it( $consent ) {
+		if ( Aopy_Consent::STATE_UNKNOWN !== $consent || Aopy_Consent::is_consent_api_present() ) {
+			return false;
+		}
+		if ( 'strict' !== Aopy_Heartbeat::consent_mode() || ! Aopy_Heartbeat::is_linked() ) {
+			return false;
+		}
+		$age = time() - (int) get_option( self::OPTION_CONSENT_MODE_AT, 0 );
+		return $age >= 0 && $age <= self::MODE_FRESH_SECONDS;
 	}
 
 	/** Test seam: forgets this request's pending increases. */

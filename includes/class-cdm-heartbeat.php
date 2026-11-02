@@ -126,6 +126,9 @@ class Aopy_Heartbeat {
 			return;
 		}
 		update_option( self::OPTION_VERSION_SEEN, AOPY_WOOCOMMERCE_VERSION, true );
+		if ( class_exists( 'Aopy_Catalogue' ) ) {
+			Aopy_Catalogue::on_version_change(); // A new version sends a full catalogue pass.
+		}
 		if ( ! Aopy_Api_Client::is_configured() ) {
 			return;
 		}
@@ -263,7 +266,10 @@ class Aopy_Heartbeat {
 			'currency'     => preg_match( '/^[A-Z]{3}$/', $currency ) ? $currency : null,
 			'timezone'     => self::utf16_truncate( $timezone, 64 ),
 			'site_title'   => self::utf16_truncate( $title, 200 ),
-			'capabilities' => class_exists( 'Aopy_Commands' ) ? Aopy_Commands::capabilities() : array(),
+			'capabilities' => array_merge(
+				class_exists( 'Aopy_Commands' ) ? Aopy_Commands::capabilities() : array(),
+				class_exists( 'Aopy_Catalogue' ) ? Aopy_Catalogue::capabilities() : array()
+			),
 		);
 	}
 
@@ -311,6 +317,11 @@ class Aopy_Heartbeat {
 		$data_path = ( isset( $parsed['data_path'] ) && in_array( $parsed['data_path'], array( 'plugin', 'rest' ), true ) ) ? $parsed['data_path'] : '';
 		self::store_if_changed( self::OPTION_DATA_PATH, $data_path );
 
+		// 1.10.0: `catalogue_push` (absent = off) starts or stops the catalogue push.
+		if ( class_exists( 'Aopy_Catalogue' ) ) {
+			Aopy_Catalogue::apply_server_answer( $parsed );
+		}
+
 		// A linked store keeps its command poll alive (a no-op when one is queued).
 		if ( $linked && class_exists( 'Aopy_Commands' ) ) {
 			Aopy_Commands::ensure_scheduled();
@@ -331,6 +342,7 @@ class Aopy_Heartbeat {
 		}
 		if ( isset( $parsed['consent_mode'] ) && is_string( $parsed['consent_mode'] ) ) {
 			update_option( self::OPTION_CONSENT_MODE, $parsed['consent_mode'], false );
+			update_option( 'aopy_consent_mode_at', time(), false );
 		}
 		if ( isset( $parsed['app_base_url'] ) && is_string( $parsed['app_base_url'] ) && '' !== $parsed['app_base_url'] ) {
 			update_option( self::OPTION_APP_BASE_URL, esc_url_raw( $parsed['app_base_url'] ), false );
@@ -462,6 +474,9 @@ class Aopy_Heartbeat {
 		delete_option( self::OPTION_CONNECT_REFUSED );
 		delete_option( self::OPTION_DATA_PATH );
 		delete_option( self::OPTION_STORE_OFF_UNTIL );
+		if ( class_exists( 'Aopy_Catalogue' ) ) {
+			Aopy_Catalogue::unschedule_all(); // Never continue the old workspace's pass.
+		}
 	}
 
 	/** @return string|null The organization's consent mode, as Aopy reports it. */

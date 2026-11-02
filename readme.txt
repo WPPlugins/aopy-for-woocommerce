@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.9.1
+Stable tag: 1.10.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,9 +50,11 @@ This plugin is an interface to **Aopy**, a third-party marketing service at [aop
 
 **Data sent to Aopy when a shopper ticks the checkout opt-in box:** their email address, name and phone number as entered on the order, together with the order number and your store address, recorded as the source of their consent.
 
-**Data sent about your installation, daily and after each plugin update:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, your store's currency, time zone and site title, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in is enabled, whether this plugin can create discount codes for Aopy, and when this plugin last successfully reached Aopy. This describes the software and your store's settings, never your shoppers.
+**Data sent about your installation, daily and after each plugin update:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, your store's currency, time zone and site title, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in is enabled, whether this plugin can create discount codes for Aopy or send it your products, and when this plugin last successfully reached Aopy. This describes the software and your store's settings, never your shoppers.
 
 **Discount codes:** once your store is connected, the plugin asks Aopy about every 15 minutes (every 30 seconds while codes are waiting) whether there are discount codes to create for your campaigns or automations. These requests carry only your REST key and a signature. When Aopy answers with codes, the plugin creates them as WooCommerce coupons with exactly the limits Aopy sent (discount, expiry date, one use per code, minimum order), then tells Aopy which codes were created, which were refused and which it did not get to. Nothing is downloaded and run: Aopy can only ask for coupons.
+
+**Products:** only when Aopy reads your store through this plugin (because your firewall blocks Aopy) and Aopy asks for it, the plugin sends your product catalogue right after an update, then once a day: for each product and its variations, the same fields WooCommerce's own REST API returns for it (name, SKU, prices, stock, categories, tags, attributes, image addresses, status and custom fields). Products in the trash are not sent. No customer or order data is part of it.
 
 No payment details are ever transmitted, and no browsing history is collected by this plugin. The plugin sends nothing at all until you enter a valid REST key.
 
@@ -82,7 +84,7 @@ Their advertising click identifiers and on-site behaviour are not recorded at al
 
 = I do not have a cookie consent plugin. Does this work? =
 
-Yes, for orders, refunds, carts and the checkout opt-in. Advertising click identifiers and on-site behaviour stay off until you install a plugin that supports the WP Consent API -- Complianz, Cookiebot and CookieYes all do. The settings screen says so plainly rather than letting you believe everything is running.
+Yes, for orders, refunds and the checkout opt-in, and for carts unless your Aopy account uses strict consent (the default), which keeps cart activity only from shoppers who agreed, so the plugin does not send it. Advertising click identifiers and on-site behaviour stay off until you install a plugin that supports the WP Consent API -- Complianz, Cookiebot and CookieYes all do. The settings screen says so plainly rather than letting you believe everything is running.
 
 = Does the opt-in checkbox come pre-ticked? =
 
@@ -101,6 +103,15 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.10.1 =
+* Improved: on stores whose Aopy account uses strict cookie consent and that have no consent plugin, adding, changing or removing cart items no longer sends data that Aopy would discard anyway. This makes add-to-cart faster on those stores.
+* Changed: on those stores, the "Consent declined" count in Aopy now reads lower, because those cart events are no longer sent at all.
+* Note: on stores where WordPress reads settings only when needed, each cart action reads up to 3 small plugin settings to decide this.
+* Note: after you switch your Aopy account away from strict consent, cart events can stay unsent for up to 26 hours.
+
+= 1.10.0 =
+* Added: stores whose firewall blocks Aopy can now send their products to Aopy through this plugin, so product sets, feeds and product emails work there too. When Aopy asks for it, the plugin sends your whole catalogue in the background right after the update, then once a day, in small batches; your shoppers never wait for it. Products in the trash are not sent.
 
 = 1.9.1 =
 * Fixed: the "Notify me when the price drops" button now shows on product pages of block themes such as Twenty Twenty-Five, the WordPress default. Before, it showed only on classic themes.

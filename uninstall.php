@@ -61,6 +61,8 @@ if ( function_exists( 'as_unschedule_all_actions' ) ) {
 	// Coupon-command poll chain and verdict retries (class-cdm-commands.php, 1.9.0).
 	as_unschedule_all_actions( 'aopy_command_poll' );
 	as_unschedule_all_actions( 'aopy_command_result' );
+	// Catalogue pass chain (class-cdm-catalogue.php, 1.10.0).
+	as_unschedule_all_actions( 'aopy_catalogue_pass' );
 }
 
 // Queued storefront sends keep their body in one `aopy_sq_<job>` option each
@@ -103,6 +105,7 @@ $aopy_options = array(
 	// (class-cdm-heartbeat.php).
 	'aopy_public_key',
 	'aopy_consent_mode',
+	'aopy_consent_mode_at',
 	'aopy_app_base_url',
 	'aopy_integration_linked',
 	'aopy_last_heartbeat_at',
@@ -116,6 +119,13 @@ $aopy_options = array(
 	'aopy_cmd_backoff',
 	'aopy_cmd_done',
 	'aopy_cmd_lock',
+	// Catalogue push: Aopy's contract version, the pass in flight, its lock,
+	// the last complete pass and the next due time (class-cdm-catalogue.php).
+	'aopy_cat_push',
+	'aopy_cat_run',
+	'aopy_cat_lock',
+	'aopy_cat_last_full',
+	'aopy_cat_next_at',
 	// Web-push service-worker rewrite rule version (class-cdm-push-sw.php).
 	'aopy_push_sw_rules_version',
 );

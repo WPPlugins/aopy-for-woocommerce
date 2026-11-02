@@ -43,6 +43,8 @@
  *      refunds, carts and checkouts are therefore SENT, always, carrying the
  *      shopper's real consent state in the envelope so Aopy's own ledger and
  *      per-organization consent mode decide what may then be done with it.
+ *      One exception (R1-12): a cart event Aopy is certain to drop unread is
+ *      not queued -- Aopy_Cart_Tracker::server_drops_it().
  *      -> state()
  *
  * WHAT THIS DOES NOT DO: grant by absence. state() answers `unknown` when no
@@ -50,7 +52,8 @@
  * it hands the decision to Aopy's server-side gate, which applies the
  * organization's own consent mode (default `strict`, which drops it). The
  * difference from 1.2.2 is that the drop is now RECORDED and VISIBLE instead
- * of being an invisible client-side silence.
+ * of being an invisible client-side silence -- except for the cart events of
+ * Aopy_Cart_Tracker::server_drops_it(), which are not sent at all.
  *
  * WHY 'statistics' IS STILL THE BEHAVIOURAL CATEGORY AND 'marketing' THE
  * CLICK-ID ONE: a click id exists for one purpose, to attribute a sale to an
@@ -81,12 +84,23 @@ class Aopy_Consent {
 	const STATE_UNKNOWN = 'unknown';
 
 	/**
+	 * Test seam: null detects the API; a bool stands in for it, because a test
+	 * process cannot undefine wp_has_consent() once its double exists.
+	 *
+	 * @var bool|null
+	 */
+	public static $api_present_override = null;
+
+	/**
 	 * @return bool Whether ANY plugin implementing the WP Consent API is
 	 *              active. Rendered on the settings screen, sent in the
 	 *              heartbeat, and the difference between "the shopper said no"
 	 *              and "nobody ever asked".
 	 */
 	public static function is_consent_api_present() {
+		if ( null !== self::$api_present_override ) {
+			return self::$api_present_override;
+		}
 		return function_exists( 'wp_has_consent' );
 	}
 
@@ -342,7 +356,7 @@ class Aopy_Consent {
 	 * @return string The shopper's state right now: granted|denied|unknown.
 	 *                Callers put this in the `c` envelope field; since 1.3.0 it
 	 *                is NOT a gate -- orders and carts are sent either way (see
-	 *                this file's header, job 3).
+	 *                this file's header, job 3, and its one cart exception).
 	 */
 	public static function sync( $aid ) {
 		self::maybe_deliver_withdrawal( $aid );

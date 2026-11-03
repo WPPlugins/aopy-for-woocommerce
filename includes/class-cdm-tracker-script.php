@@ -33,8 +33,10 @@
  * under any circumstances. That is the 1.2.2 failure moved one layer down. The
  * loader is a script tag; it is not itself storage.
  *
- * The ONE thing gated here is the identity pre-seed -- see the seed_aid()
- * comment for why that one really does write storage immediately.
+ * The loader carries no visitor id (R3-6). PHP and the SDK share one id
+ * through the SDK's `_cdm_aid` cookie: Aopy_Attribution::session_aid() reads
+ * it first, and the consent-gated, no-store /aopy/v1/id route
+ * (class-cdm-identity.php) mints or refreshes it.
  *
  * ============================================================================
  * THE SNIPPET IS A COPY. KEEP IT ONE.
@@ -84,7 +86,7 @@ class Aopy_Tracker_Script {
 		'adoptAid',
 	);
 
-	/** The SDK's own identity cookie. Read, never written by this plugin. */
+	/** The SDK's own identity cookie, read by Aopy_Attribution::cookie_aid(); only /aopy/v1/id writes it. */
 	const SDK_COOKIE = '_cdm_aid';
 
 	public static function init() {
@@ -166,12 +168,9 @@ class Aopy_Tracker_Script {
 		$lines[] = 's.src=' . $src_json . ';document.head.appendChild(s)};';
 		$lines[] = '}}();';
 		$lines[] = 'cdm.load(' . $key_json . ', { apiUrl: ' . $app_json . ', identityUrl: ' . $identity_json . ' });';
-
-		$seed = self::seed_aid();
-		if ( $seed ) {
-			$lines[] = 'cdm.adoptAid(' . wp_json_encode( $seed ) . ');';
-		}
-
+		// No visitor id here, ever (R3-6): this script is cacheable HTML, so an id
+		// printed for one visitor is adopted by every later reader of that page.
+		// The id reaches the browser only from the no-store /aopy/v1/id route.
 		$lines[] = 'cdm.page();';
 		if ( Aopy_Consent::is_consent_api_present() ) {
 			$lines[] = self::consent_change_listener();
@@ -207,50 +206,5 @@ class Aopy_Tracker_Script {
 			. 'function v(k){var s=d[k]||c(k);return s==="allow"?"granted":s==="deny"?"denied":"unknown"}'
 			. 'var an=v("statistics");if(an==="unknown")return;'
 			. 'cdm.consent({analytics:an,advertising:v("marketing"),personalization:v("preferences")})});';
-	}
-
-	/**
-	 * The visitor id to hand the SDK, or null to let it mint its own.
-	 *
-	 * THE PROBLEM. PHP and the SDK must agree on one `aid` or the store gets two
-	 * visitors for one person: the browsing lands on anonymous profile A and the
-	 * cart and order events this plugin sends land on profile B. Abandoned-cart
-	 * segments then match nobody, and the failure is completely silent. The
-	 * WooCommerce session id is the one identity both layers can reach --
-	 * sessionStorage, which the SDK uses under `anonymous` consent mode, is
-	 * unreadable from PHP by construction.
-	 *
-	 * WHY THIS IS GATED WHEN ALMOST NOTHING ELSE IN 1.3.0 IS. cdm.adoptAid()
-	 * writes the SDK's `_cdm_aid` cookie IMMEDIATELY -- the queued call is
-	 * replayed inside init(), which runs before GET /api/track/config has
-	 * answered and therefore before the SDK's own consent gate exists at all.
-	 * Seeding unconditionally would make this plugin the cause of a pre-consent
-	 * cookie on a strict-mode store: precisely the thing it refuses to do
-	 * anywhere else, and the thing a merchant installs a consent plugin to
-	 * prevent. So the seed happens only on an affirmative statistics grant.
-	 *
-	 * AND NEVER OVER AN ESTABLISHED VISITOR. If `_cdm_aid` already exists, the
-	 * SDK has an identity with browsing history attached; overwriting it would
-	 * orphan everything recorded under it. This mirrors the SDK's own rule for
-	 * cross-domain hand-offs, where an incoming id is adopted only by a browser
-	 * that has none.
-	 *
-	 * RESIDUAL GAP, stated rather than hidden: a store on `anonymous` consent
-	 * mode with no WP Consent API plugin gets no seed, so its SDK and PHP ids
-	 * diverge for that session. Closing it needs a consent-aware setter in the
-	 * SDK, which is not this plugin's file to change.
-	 *
-	 * @return string|null
-	 */
-	private static function seed_aid() {
-		if ( ! Aopy_Consent::is_identity_seed_allowed() ) {
-			return null;
-		}
-		// Reading a cookie to decide NOT to write one. No sanitisation beyond
-		// presence is needed or wanted: the value is never used, only counted.
-		if ( ! empty( $_COOKIE[ self::SDK_COOKIE ] ) ) {
-			return null;
-		}
-		return Aopy_Attribution::session_aid();
 	}
 }

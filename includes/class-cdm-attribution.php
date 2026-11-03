@@ -544,7 +544,7 @@ class Aopy_Attribution {
 
 	/**
 	 * Max length of a trusted `_cdm_aid` cookie value. The SDK mints
-	 * `anon_` + 22 chars (27 total); a seeded value is `wc_session_<id>`; a
+	 * `anon_` + 22 chars (27 total), and so does the /aopy/v1/id route; a
 	 * server-issued rotation (`rotate_aid`) is the same shape. 128 is a
 	 * generous cap, never a real one -- see cookie_aid()'s header.
 	 */
@@ -559,17 +559,17 @@ class Aopy_Attribution {
 	 * -- fresh every time WooCommerce rotates the session (a new browser
 	 * session, cache purge, or simply the session cookie expiring), which is
 	 * routine for a RETURNING visitor days later. The browser, meanwhile, kept
-	 * one stable `_cdm_aid` across that whole span (seed_aid() in
-	 * class-cdm-tracker-script.php, or the SDK's own mint). A returning
+	 * one stable `_cdm_aid` across that whole span (the SDK's own mint, or
+	 * the /aopy/v1/id route in class-cdm-identity.php). A returning
 	 * visitor's second session therefore split into two profiles: whatever the
 	 * SDK's page views used against whatever PHP's cart/order events used --
 	 * silently, since both sides "worked" on their own.
 	 *
 	 * `_cdm_aid` is the more durable of the two identities whenever it exists,
 	 * so it is preferred outright, not merely as a tie-break. This mirrors
-	 * seed_aid()'s own rule (never seed over an established `_cdm_aid`) from
-	 * the other direction: PHP defers to the browser's id once one exists,
-	 * exactly as the browser seed defers to it.
+	 * the /aopy/v1/id route's own rule (never overwrite an established
+	 * `_cdm_aid`): PHP defers to the browser's id once one exists. The page
+	 * itself never carries an id (R3-6: it is cacheable HTML).
 	 *
 	 * @return string|null
 	 */

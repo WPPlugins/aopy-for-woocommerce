@@ -250,16 +250,14 @@ class Aopy_Consent {
 	}
 
 	/**
-	 * MAY WE HAND THE SDK OUR VISITOR ID? Only on an affirmative statistics
-	 * grant.
+	 * MAY THE /aopy/v1/id ROUTE MINT OR REFRESH `_cdm_aid`? Only on an
+	 * affirmative statistics grant.
 	 *
-	 * cdm.adoptAid() writes the SDK's `_cdm_aid` cookie IMMEDIATELY, from the
-	 * queued-call replay inside init(), which runs before /api/track/config has
-	 * answered and therefore before the SDK's own consent gate exists. Seeding
-	 * unconditionally would make this plugin the cause of a pre-consent cookie
-	 * on a strict-mode store -- exactly the thing the plugin refuses to do
-	 * anywhere else. Seeded only when the shopper has actually granted; skipped
-	 * otherwise, at the cost of the SDK minting an id of its own that session.
+	 * The route's Set-Cookie is this plugin writing an identifier itself, so
+	 * without a grant it would make the plugin the cause of a pre-consent
+	 * cookie on a strict-mode store -- exactly the thing the plugin refuses to
+	 * do anywhere else. Without a grant the route only relays an existing
+	 * cookie. The page never carries an id (R3-6: it is cacheable HTML).
 	 *
 	 * @return bool
 	 */

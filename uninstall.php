@@ -63,15 +63,21 @@ if ( function_exists( 'as_unschedule_all_actions' ) ) {
 	as_unschedule_all_actions( 'aopy_command_result' );
 	// Catalogue pass chain (class-cdm-catalogue.php, 1.10.0).
 	as_unschedule_all_actions( 'aopy_catalogue_pass' );
+	// Review push chain (class-cdm-reviews-push.php, 1.10.2).
+	as_unschedule_all_actions( 'aopy_reviews_push' );
 }
 
 // Queued storefront sends keep their body in one `aopy_sq_<job>` option each
-// (class-cdm-send-queue.php). Their names are per job, so they are cleared by
-// prefix; the actions that would have drained them were unscheduled above.
+// (class-cdm-send-queue.php), and changed reviews one `aopy_rdh_<id>` or
+// `aopy_rdl_<id>` row each (class-cdm-reviews-queue.php). Their names are per
+// item, so they are cleared by prefix; the actions that would have drained them
+// were unscheduled above.
 function aopy_uninstall_delete_queued_sends() {
 	global $wpdb;
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- prefix delete at uninstall; no WordPress API deletes options by prefix.
-	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'aopy_sq_' ) . '%' ) );
+	foreach ( array( 'aopy_sq_', 'aopy_rdh_', 'aopy_rdl_' ) as $aopy_prefix ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- prefix delete at uninstall; no WordPress API deletes options by prefix.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $aopy_prefix ) . '%' ) );
+	}
 }
 if ( is_multisite() ) {
 	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $aopy_sq_site ) {
@@ -126,6 +132,18 @@ $aopy_options = array(
 	'aopy_cat_lock',
 	'aopy_cat_last_full',
 	'aopy_cat_next_at',
+	// Review push: Aopy's contract version, the full pass and the changes
+	// stream in flight, the lock, the due flag, the last complete pass, the
+	// version it ran for and the queued action's time (class-cdm-reviews-push.php,
+	// class-cdm-reviews-queue.php). The changed rows are cleared by prefix above.
+	'aopy_rev_push',
+	'aopy_rev_run',
+	'aopy_rev_chg',
+	'aopy_rev_lock',
+	'aopy_rev_full_due',
+	'aopy_rev_last_full',
+	'aopy_rev_version',
+	'aopy_rev_next_at',
 	// Web-push service-worker rewrite rule version (class-cdm-push-sw.php).
 	'aopy_push_sw_rules_version',
 );

@@ -21,8 +21,9 @@
  * installed never fire, so this costs nothing where it does not apply.
  *
  * Cached HTML never carries a visitor id: the loader holds only the public tk_
- * key and the API origin; the id stays client-side (seed_aid() is consent-
- * and cookie-gated per request).
+ * key, the API origin and this site's /aopy/v1/id address. The id comes from
+ * the browser's own `_cdm_aid` cookie or from that route, which answers
+ * Cache-Control: no-store (R3-6; tests/run.php asserts it).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aopy for WooCommerce
  * Description: Connects your WooCommerce store to Aopy (aopy.com) for email marketing, abandoned-cart recovery and automation. Adds a checkout newsletter opt-in and one-click cart-recovery links, and reports orders and refunds server-side. GDPR-aware via the WP Consent API.
- * Version: 1.10.1
+ * Version: 1.10.2
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -108,7 +108,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AOPY_WOOCOMMERCE_VERSION', '1.10.1' );
+define( 'AOPY_WOOCOMMERCE_VERSION', '1.10.2' );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_FILE', __FILE__ );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -160,6 +160,7 @@ add_action(
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-api-client.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-send-queue.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-optin.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-heartbeat-store.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-heartbeat.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-commands-plan.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-commands-results.php';
@@ -169,6 +170,12 @@ add_action(
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-catalogue-payload.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-catalogue-pass.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-catalogue.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-reviews-queue.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-reviews-payload.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-reviews-dirty.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-reviews-changes.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-reviews-pass.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-reviews-push.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-settings.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-settings-status.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-connect.php';
@@ -203,6 +210,7 @@ add_action(
 		Aopy_Heartbeat::init();
 		Aopy_Commands::init();
 		Aopy_Catalogue::init();
+		Aopy_Reviews_Push::init();
 		Aopy_Tracker_Script::init();
 		Aopy_Cache_Compat::init();
 		Aopy_Identity::init();
@@ -243,8 +251,9 @@ register_activation_hook(
 
 /**
  * Deactivation: drop the /aopy-push-sw.js rewrite rule, the coupon-command
- * poll (1.9.0) and the catalogue pass (1.10.0), so a deactivated plugin asks
- * Aopy for nothing. A re-activation sends the whole catalogue again.
+ * poll (1.9.0), the catalogue pass (1.10.0) and the review push (1.10.2), so a
+ * deactivated plugin asks Aopy for nothing. A re-activation sends the whole
+ * catalogue and every approved review again.
  */
 register_deactivation_hook(
 	__FILE__,
@@ -256,6 +265,9 @@ register_deactivation_hook(
 		}
 		if ( class_exists( 'Aopy_Catalogue' ) ) {
 			Aopy_Catalogue::unschedule_all();
+		}
+		if ( class_exists( 'Aopy_Reviews_Push' ) ) {
+			Aopy_Reviews_Push::unschedule_all();
 		}
 	}
 );

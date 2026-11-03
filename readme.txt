@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.10.1
+Stable tag: 1.10.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,11 +50,13 @@ This plugin is an interface to **Aopy**, a third-party marketing service at [aop
 
 **Data sent to Aopy when a shopper ticks the checkout opt-in box:** their email address, name and phone number as entered on the order, together with the order number and your store address, recorded as the source of their consent.
 
-**Data sent about your installation, daily and after each plugin update:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, your store's currency, time zone and site title, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in is enabled, whether this plugin can create discount codes for Aopy or send it your products, and when this plugin last successfully reached Aopy. This describes the software and your store's settings, never your shoppers.
+**Data sent about your installation, daily and after each plugin update:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, your store's currency, time zone and site title, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in is enabled, whether this plugin can create discount codes for Aopy or send it your products and reviews, and when this plugin last successfully reached Aopy; when Aopy reads your store through this plugin, also how many approved product reviews your store has. This describes the software and your store's settings, never your shoppers.
 
 **Discount codes:** once your store is connected, the plugin asks Aopy about every 15 minutes (every 30 seconds while codes are waiting) whether there are discount codes to create for your campaigns or automations. These requests carry only your REST key and a signature. When Aopy answers with codes, the plugin creates them as WooCommerce coupons with exactly the limits Aopy sent (discount, expiry date, one use per code, minimum order), then tells Aopy which codes were created, which were refused and which it did not get to. Nothing is downloaded and run: Aopy can only ask for coupons.
 
 **Products:** only when Aopy reads your store through this plugin (because your firewall blocks Aopy) and Aopy asks for it, the plugin sends your product catalogue right after an update, then once a day: for each product and its variations, the same fields WooCommerce's own REST API returns for it (name, SKU, prices, stock, categories, tags, attributes, image addresses, status and custom fields). Products in the trash are not sent. No customer or order data is part of it.
+
+**Product reviews:** only when Aopy reads your store through this plugin (because your firewall blocks Aopy) and Aopy asks for them, the plugin sends your approved product reviews in the background when Aopy first asks, and all of them again after each plugin update, when Aopy's review sending is turned back on, after a new REST key, when the plugin is reactivated, and when too many changes are waiting to be sent one by one. In between it sends each review that is added, edited, approved, held, marked as spam, trashed or deleted, about a minute later. It also sends again the reviews of a product you restore from the trash, the published reviews of a person named in an erasure request, and any changes that waited while tracking was off, when tracking is switched back on. For each review: the product and its name, the reviewer's name and email address, the review text, the star rating, whether the reviewer is a verified buyer, the date and that it is published. A review you hold, mark as spam, trash or delete, or whose product you trash, is sent only as its review number and its new status, with no text, name or email address, so Aopy stops showing it. What Aopy received while it was published stays in your Aopy account, hidden from shoppers; to have it removed, contact Aopy support. Reviews that were never published are not sent. When tracking is switched off in the plugin's settings, no reviews are sent.
 
 No payment details are ever transmitted, and no browsing history is collected by this plugin. The plugin sends nothing at all until you enter a valid REST key.
 
@@ -103,6 +105,11 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.10.2 =
+* Added: stores whose firewall blocks Aopy can now send their product reviews to Aopy through this plugin, so reviews work in Aopy there too. When Aopy asks for it, the plugin sends your approved reviews in the background, then each new, edited, hidden or deleted review about a minute later (the data section above lists when all of them go again); your shoppers never wait for it.
+* Note: on those stores the plugin's daily check-in with Aopy also says how many approved product reviews your store has.
+* Fixed: on stores using the WP Consent API, a cached page could hand one visitor's anonymous id to other visitors, so their visits were counted as one person. Pages no longer carry any visitor id.
 
 = 1.10.1 =
 * Improved: on stores whose Aopy account uses strict cookie consent and that have no consent plugin, adding, changing or removing cart items no longer sends data that Aopy would discard anyway. This makes add-to-cart faster on those stores.

@@ -34,8 +34,9 @@
  * The only I/O is reading $_COOKIE and, at most, one setcookie() call.
  *
  * CONSENT: no cookie is minted OR refreshed without a statistics grant --
- * the same rule and the same gate (Aopy_Consent::is_identity_seed_allowed())
- * Aopy_Tracker_Script::seed_aid() already uses for the pre-consent seed.
+ * the gate is Aopy_Consent::is_identity_seed_allowed(). This route is the
+ * plugin's only path that hands the browser an id (R3-6: the inline loader
+ * never prints one, because it is cacheable HTML).
  * Without a grant this route relays whatever `_cdm_aid` the request already
  * carried (read-only -- no Set-Cookie leaves), or null. It never plants a
  * new identifier pre-consent and never re-arms an existing one for a visitor
@@ -127,8 +128,8 @@ class Aopy_Identity {
 		}
 		if ( null !== $existing ) {
 			// Refresh only -- never overwrite an established visitor's id,
-			// mirroring Aopy_Tracker_Script::seed_aid()'s own rule from the
-			// other direction.
+			// the same rule Aopy_Attribution::session_aid() follows when it
+			// prefers this cookie.
 			return array(
 				'aid'   => $existing,
 				'write' => true,

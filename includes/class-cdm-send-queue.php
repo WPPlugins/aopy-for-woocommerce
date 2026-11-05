@@ -34,6 +34,31 @@
  * an option has no such limit and survives every retry unchanged. The option
  * is deleted when the send lands, is permanently rejected, or gives up.
  *
+ * WHILE AOPY IS UNREACHABLE (1.11.0, R1-531): every answer that is not a 2xx
+ * and not a 4xx Aopy marked `final` keeps the job on the retry ladder,
+ * honouring Retry-After. A consent withdrawal is never given up after the
+ * ladder: it is retried once a day for 30 days, because honouring it is a legal
+ * duty. The queue holds at most 500 jobs and 5 MB; past that the oldest job
+ * that is not a withdrawal is dropped. Withdrawals are bounded on their own
+ * and never count toward those 500 (review M1, Aopy_Consent_Queue): none on an
+ * install with no key, one pending per visitor, and at most MAX_CONSENT_JOBS
+ * stored, with one log line per request past that. The ceiling counts the
+ * withdrawal options really stored (job ids start with `w`, one indexed prefix
+ * COUNT), never the index. One index option (job => size, withdrawal, visitor hash, created)
+ * knows the order and the size without a database scan.
+ *
+ * Accepted races, by name (1.11.0 review), no lock on purpose:
+ * - N1: two shoppers' requests writing the index at the same moment can lose
+ *   one entry. A lost storefront job is not counted (a flood weakens the 500
+ *   cap a little); it is still sent and deleted as usual. A lost withdrawal
+ *   still counts toward the ceiling, because the ceiling reads the table.
+ * - S3: a shopper's request can write back a stale index right after run()
+ *   removed a delivered job, leaving a dead entry. When the index holds more
+ *   withdrawals than the table, or at the ceiling, consent_denied() prunes
+ *   dead and 30-day-old withdrawal entries once per request, so a dead entry
+ *   never refuses a real withdrawal; until then it only inflates
+ *   consent_waiting() on the settings screen.
+ *
  * NO ACTION SCHEDULER (a WooCommerce install broken enough that its own
  * scheduled tasks are dead): storefront events are dropped with a log line,
  * never sent inline -- blocking the shopper is exactly what this class exists
@@ -54,6 +79,18 @@ class Aopy_Send_Queue {
 
 	/** /api/track's batchSchema bound: events.max(50). */
 	const MAX_EVENTS_PER_BATCH = 50;
+
+	/** 1.11.0: job => array( 'b' => body bytes, 'c' => 1 for a consent withdrawal ), oldest first. */
+	const INDEX_OPTION = 'aopy_send_queue_index';
+	const MAX_JOBS     = 500;
+	const MAX_BYTES    = 5242880; // 5 MB.
+
+	/** How long a consent withdrawal is kept trying after the ladder, and how often. */
+	const CONSENT_KEEP_SECONDS  = 2592000; // 30 days.
+	const CONSENT_RETRY_SECONDS = 86400;
+
+	/** Stored consent withdrawals at most, which cap() never evicts (Aopy_Consent_Queue). */
+	const MAX_CONSENT_JOBS = Aopy_Consent_Queue::MAX_JOBS;
 
 	/** @var array envelope hash => { body, events } for this request. */
 	private static $buffer = array();
@@ -94,7 +131,7 @@ class Aopy_Send_Queue {
 			}
 		}
 
-		$envelope = Aopy_Api_Client::track_body( $aid, array(), $consent );
+		$envelope = Aopy_Api_Bodies::track_body( $aid, array(), $consent );
 		$key      = md5( (string) wp_json_encode( $envelope ) );
 		if ( ! isset( self::$buffer[ $key ] ) ) {
 			self::$buffer[ $key ] = array(
@@ -125,7 +162,7 @@ class Aopy_Send_Queue {
 			self::log_unavailable( '/api/track/identify' );
 			return;
 		}
-		self::enqueue( '/api/track/identify', Aopy_Api_Client::identify_body( $aid, $email, $extra, $consent ) );
+		self::enqueue( '/api/track/identify', Aopy_Api_Bodies::identify_body( $aid, $email, $extra, $consent ) );
 	}
 
 	/**
@@ -140,11 +177,16 @@ class Aopy_Send_Queue {
 			self::log_unavailable( '/api/track' );
 			return;
 		}
-		$body = Aopy_Api_Client::consent_denied_body( $aid );
+		// Bounded (review M1): no key, already pending, or the ceiling.
+		$aid_key = Aopy_Consent_Queue::admit( $aid );
+		if ( null === $aid_key ) {
+			return;
+		}
+		$body = Aopy_Api_Bodies::consent_denied_body( $aid );
 		foreach ( $body['events'] as $i => $event ) {
 			$body['events'][ $i ]['eid'] = self::new_event_id();
 		}
-		self::enqueue( '/api/track', $body );
+		self::enqueue( '/api/track', $body, $aid_key );
 	}
 
 	/**
@@ -166,24 +208,36 @@ class Aopy_Send_Queue {
 
 	/**
 	 * Action Scheduler callback: posts one stored body. On a retryable failure
-	 * (transport error, 429, 5xx) it schedules itself again on the
-	 * Aopy_Retry::BACKOFF_SECONDS ladder with the SAME stored body; on success,
-	 * a permanent 4xx rejection or exhaustion it deletes the body.
+	 * (anything but a 2xx or a `final` 4xx) it schedules itself again on the
+	 * Aopy_Retry::BACKOFF_SECONDS ladder with the SAME stored body, waiting at
+	 * least the answer's Retry-After; on success or a final rejection it deletes
+	 * the body. After the ladder a storefront event is given up, a consent
+	 * withdrawal is retried daily for 30 days.
 	 *
 	 * @param string $job Job id.
 	 */
 	public static function run( $job = '' ) {
-		$job  = preg_replace( '/[^a-f0-9]/', '', (string) $job );
+		$job  = preg_replace( '/[^a-f0-9w]/', '', (string) $job );
 		$name = self::OPTION_PREFIX . $job;
 		$item = get_option( $name, null );
 		if ( '' === $job || ! is_array( $item ) || empty( $item['path'] ) || ! isset( $item['body'] ) || ! is_array( $item['body'] ) ) {
+			self::index_remove( $job );
 			return;
+		}
+		$consent = self::holds_consent( $item );
+		if ( ! isset( $item['created'] ) ) {
+			$item['created'] = time(); // Queued by 1.10.x or older.
 		}
 
 		// Tracking switched off, or the key removed, since the event was
-		// queued: the merchant's current choice wins over the queue.
+		// queued: the merchant's current choice wins over the queue -- except
+		// for a withdrawal, which is kept (and still expires after 30 days).
 		if ( ! get_option( 'aopy_tracking_enabled', true ) || ! Aopy_Api_Client::is_configured() ) {
-			delete_option( $name );
+			if ( $consent && ! self::consent_expired( $item ) ) {
+				self::reschedule( $job, $name, $item, self::CONSENT_RETRY_SECONDS );
+				return;
+			}
+			self::drop( $job, $name );
 			return;
 		}
 
@@ -191,39 +245,160 @@ class Aopy_Send_Queue {
 
 		if ( Aopy_Api_Client::send_failed( $result ) ) {
 			$attempt = ( isset( $item['attempt'] ) ? (int) $item['attempt'] : 0 ) + 1;
-			if ( $attempt > count( Aopy_Retry::BACKOFF_SECONDS ) ) {
-				Aopy_Api_Client::log_failure( (string) $item['path'], 'queued send ' . $job . ': giving up after ' . $attempt . ' attempts' );
-				delete_option( $name );
+			if ( $attempt <= count( Aopy_Retry::BACKOFF_SECONDS ) ) {
+				$delay = Aopy_Retry::BACKOFF_SECONDS[ $attempt - 1 ];
+			} elseif ( $consent && ! self::consent_expired( $item ) ) {
+				$delay = self::CONSENT_RETRY_SECONDS;
+			} else {
+				Aopy_Api_Client::log_failure( (string) $item['path'], ( $consent ? 'consent withdrawal ' : 'queued send ' ) . $job . ': giving up after ' . $attempt . ' attempts' );
+				self::drop( $job, $name );
 				return;
 			}
+			$asked           = Aopy_Send_Result::retry_after( $result );
 			$item['attempt'] = $attempt;
-			update_option( $name, $item, false );
-			as_schedule_single_action( time() + Aopy_Retry::BACKOFF_SECONDS[ $attempt - 1 ], self::HOOK, array( $job ), self::GROUP );
+			self::reschedule( $job, $name, $item, null === $asked ? $delay : max( $delay, $asked ) );
 			return;
 		}
 
-		// Delivered, or permanently rejected (post() already recorded the
-		// rejection on the settings screen). Neither is retried.
-		delete_option( $name );
+		// Delivered, or rejected with Aopy's `final` (post() already recorded
+		// the rejection on the settings screen). Neither is retried.
+		self::drop( $job, $name );
+	}
+
+	/** @return int Consent withdrawals still waiting for Aopy, for the settings screen. */
+	public static function consent_waiting() {
+		$count = 0;
+		foreach ( self::index() as $entry ) {
+			$count += empty( $entry['c'] ) ? 0 : 1;
+		}
+		return $count;
 	}
 
 	/**
 	 * @param string $path
 	 * @param array  $body
+	 * @param string $consent_aid For a consent withdrawal, md5 of its aid (the dedup key); '' otherwise.
 	 */
-	private static function enqueue( $path, $body ) {
-		$job  = str_replace( '-', '', wp_generate_uuid4() );
-		$item = array(
+	private static function enqueue( $path, $body, $consent_aid = '' ) {
+		$consent = '' !== $consent_aid;
+		$job     = ( $consent ? Aopy_Consent_Queue::JOB_MARK : '' ) . str_replace( '-', '', wp_generate_uuid4() );
+		$item    = array(
 			'path'    => $path,
 			'body'    => $body,
 			'attempt' => 0,
+			'created' => time(),
+			'consent' => $consent,
 		);
 		if ( ! add_option( self::OPTION_PREFIX . $job, $item, '', 'no' ) ) {
 			Aopy_Api_Client::log_failure( $path, 'could not store a queued send' );
 			return;
 		}
+		$index         = self::index();
+		$index[ $job ] = array(
+			'b' => strlen( (string) wp_json_encode( $body ) ),
+			'c' => $consent ? 1 : 0,
+		);
+		if ( $consent ) {
+			$index[ $job ]['a'] = $consent_aid;
+			$index[ $job ]['t'] = $item['created'];
+		}
+		$index = self::cap( $index );
+		update_option( self::INDEX_OPTION, $index, false );
+		if ( ! isset( $index[ $job ] ) ) {
+			return; // The cap dropped this job itself: nothing left to send.
+		}
 		// POSITIONAL args, matching run( $job ) -- see Aopy_Retry (I12).
 		as_enqueue_async_action( self::HOOK, array( $job ), self::GROUP );
+	}
+
+	/**
+	 * Drops the oldest jobs that are not a consent withdrawal until the queue
+	 * holds at most MAX_JOBS jobs and MAX_BYTES bytes. Only reached when Aopy
+	 * has been unreachable for a while: a healthy queue is a few jobs.
+	 *
+	 * @param array $index
+	 * @return array The index without the dropped jobs.
+	 */
+	private static function cap( $index ) {
+		// Withdrawals have their own ceiling (MAX_CONSENT_JOBS), so they never
+		// count here: a flood of them cannot starve storefront sends.
+		$rows  = 0;
+		$bytes = 0;
+		foreach ( $index as $entry ) {
+			if ( empty( $entry['c'] ) ) {
+				$rows++;
+				$bytes += isset( $entry['b'] ) ? (int) $entry['b'] : 0;
+			}
+		}
+		$dropped = 0;
+		foreach ( $index as $job => $entry ) {
+			if ( $rows <= self::MAX_JOBS && $bytes <= self::MAX_BYTES ) {
+				break;
+			}
+			if ( ! empty( $entry['c'] ) ) {
+				continue;
+			}
+			delete_option( self::OPTION_PREFIX . $job );
+			unset( $index[ $job ] );
+			$rows--;
+			$bytes -= isset( $entry['b'] ) ? (int) $entry['b'] : 0;
+			$dropped++;
+		}
+		if ( $dropped > 0 ) {
+			Aopy_Api_Client::log_failure( '/api/track', sprintf( 'Aopy unreachable and the send queue full: dropped the %d oldest storefront sends', $dropped ) );
+		}
+		return $index;
+	}
+
+	/** @return array The queue index, oldest job first. */
+	private static function index() {
+		$index = get_option( self::INDEX_OPTION, array() );
+		return is_array( $index ) ? $index : array();
+	}
+
+	/** @param string $job */
+	private static function index_remove( $job ) {
+		$index = self::index();
+		if ( isset( $index[ $job ] ) ) {
+			unset( $index[ $job ] );
+			update_option( self::INDEX_OPTION, $index, false );
+		}
+	}
+
+	/**
+	 * @param array $item
+	 * @return bool A consent withdrawal (flagged since 1.11.0, or recognised by its body when queued earlier).
+	 */
+	private static function holds_consent( $item ) {
+		if ( ! empty( $item['consent'] ) ) {
+			return true;
+		}
+		return '/api/track' === $item['path'] && isset( $item['body']['c'] ) && 'denied' === $item['body']['c'];
+	}
+
+	/** @param array $item */
+	private static function consent_expired( $item ) {
+		return time() - (int) $item['created'] > self::CONSENT_KEEP_SECONDS;
+	}
+
+	/**
+	 * @param string $job
+	 * @param string $name
+	 * @param array  $item
+	 * @param int    $delay
+	 */
+	private static function reschedule( $job, $name, $item, $delay ) {
+		update_option( $name, $item, false );
+		as_schedule_single_action( time() + $delay, self::HOOK, array( $job ), self::GROUP );
+	}
+
+	/**
+	 * @param string $job
+	 * @param string $name
+	 */
+	private static function drop( $job, $name ) {
+		delete_option( $name );
+		self::index_remove( $job );
 	}
 
 	/** @return string An eid in the server's shape, [A-Za-z0-9:_.-]{8,64}. */
@@ -244,5 +419,6 @@ class Aopy_Send_Queue {
 	/** Test seam: forgets this request's buffer. */
 	public static function reset_for_tests() {
 		self::$buffer = array();
+		Aopy_Consent_Queue::reset_for_tests();
 	}
 }

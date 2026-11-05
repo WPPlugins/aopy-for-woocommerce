@@ -90,6 +90,9 @@ class Aopy_Heartbeat {
 	/** 1.9.0: until when the `store` block is left out because Aopy refused it. */
 	const OPTION_STORE_OFF_UNTIL = 'aopy_store_block_off_until';
 
+	/** 1.11.0: '1'/'0' whether Aopy has an active price-drop automation for this store (absent = an older Aopy that does not say). */
+	const OPTION_PRICE_DROP_ACTIVE = 'aopy_price_drop_active';
+
 	public static function init() {
 		add_action( self::HOOK, array( __CLASS__, 'send' ) );
 
@@ -134,6 +137,9 @@ class Aopy_Heartbeat {
 		}
 		if ( ! Aopy_Api_Client::is_configured() ) {
 			return;
+		}
+		if ( class_exists( 'Aopy_Retry' ) ) {
+			Aopy_Retry::on_version_change(); // G7: orders rejected while Aopy was unreachable are sent again once.
 		}
 		$is_admin = function_exists( 'is_admin' ) && is_admin();
 		if ( ! $is_admin && function_exists( 'as_enqueue_async_action' ) && function_exists( 'as_has_scheduled_action' ) ) {
@@ -294,6 +300,12 @@ class Aopy_Heartbeat {
 		// 1.10.2: `review_push` (absent = off) starts or stops the review push.
 		if ( class_exists( 'Aopy_Reviews_Push' ) ) {
 			Aopy_Reviews_Push::apply_server_answer( $parsed );
+		}
+
+		// 1.11.0: `price_drop_active` (a boolean) shows or hides the price-watch
+		// button. Absent = an older Aopy: the stored value stays untouched.
+		if ( isset( $parsed['price_drop_active'] ) && is_bool( $parsed['price_drop_active'] ) ) {
+			self::store_if_changed( self::OPTION_PRICE_DROP_ACTIVE, $parsed['price_drop_active'] ? '1' : '0' );
 		}
 
 		// A linked store keeps its command poll alive (a no-op when one is queued).

@@ -158,6 +158,14 @@ class Aopy_Price_Watch {
 			return;
 		}
 
+		// 1.11.0: Aopy says '0' when this store has no active Price Drop
+		// automation (or its workspace is locked). Never stored (an older Aopy)
+		// keeps the button, so an old server cannot make it vanish.
+		$active = get_option( 'aopy_price_drop_active', null );
+		if ( false === $active || 0 === $active || '0' === $active ) {
+			return;
+		}
+
 		if ( ! $product instanceof WC_Product ) {
 			$product = isset( $GLOBALS['product'] ) ? $GLOBALS['product'] : null;
 		}

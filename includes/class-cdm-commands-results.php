@@ -48,11 +48,13 @@ class Aopy_Commands_Results {
 			return;
 		}
 		$retries = Aopy_Commands::RESULT_RETRY_SECONDS;
-		if ( Aopy_Api_Client::send_failed( $result ) && $attempt < count( $retries ) && function_exists( 'as_schedule_single_action' ) ) {
+		// R1-531: a 402/408/bodyless answer is retried like a 5xx; the route's own
+		// "unknown_command" 404 is a decided answer and is not repeated.
+		if ( Aopy_Api_Client::send_failed( $result ) && 'unknown_command' !== Aopy_Send_Result::error_code( $result ) && $attempt < count( $retries ) && function_exists( 'as_schedule_single_action' ) ) {
 			as_schedule_single_action( time() + Aopy_Commands_Poller::jitter( $retries[ $attempt ], Aopy_Commands::RESULT_JITTER ), Aopy_Commands::RESULT_HOOK, array( $id, $attempt + 1 ), Aopy_Commands::GROUP );
 			return;
 		}
-		Aopy_Api_Client::log_failure( '/api/track/plugin-commands/result', 'verdict for ' . $id . ' not delivered: ' . Aopy_Api_Client::rejection_detail( $result ) );
+		Aopy_Api_Client::log_failure( '/api/track/plugin-commands/result', 'verdict for ' . $id . ' not delivered: ' . Aopy_Send_Result::rejection_detail( $result ) );
 	}
 
 	/**

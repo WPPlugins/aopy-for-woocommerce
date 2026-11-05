@@ -1,0 +1,200 @@
+# Romanian (Romania) translation of Aopy for WooCommerce.
+msgid ""
+msgstr ""
+"Project-Id-Version: Aopy for WooCommerce 1.11.0\n"
+"Language: ro_RO\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : (n==0 || (n%100>0 && n%100<20)) ? 1 : 2);\n"
+
+# Price-watch button (shopper-facing).
+msgid "Notify me when the price drops"
+msgstr "Anunță-mă când scade prețul"
+
+msgid "Checking…"
+msgstr "Se verifică…"
+
+msgid "You're on the list — we'll email you if the price drops."
+msgstr "Ești pe listă. Îți trimitem un e-mail dacă scade prețul."
+
+msgid "You're already on the list for this product."
+msgstr "Ești deja pe listă pentru acest produs."
+
+msgid "Enter your email at checkout, or sign in, to get price-drop alerts."
+msgstr "Scrie-ți adresa de e-mail la finalizarea comenzii sau autentifică-te, ca să primești alerte de preț."
+
+msgid "Allow marketing cookies to get price-drop alerts."
+msgstr "Acceptă cookie-urile de marketing ca să primești alerte de preț."
+
+msgid "Something went wrong — please try again."
+msgstr "Ceva nu a mers. Te rugăm să încerci din nou."
+
+# Checkout opt-in.
+msgid "Email me offers and news from this store"
+msgstr "Trimite-mi pe e-mail oferte și noutăți de la acest magazin"
+
+# Connect screen and notices.
+msgid "Connect to Aopy"
+msgstr "Conectează-te la Aopy"
+
+msgid "Dismiss"
+msgstr "Închide"
+
+msgid "Reconnect to Aopy"
+msgstr "Reconectează-te la Aopy"
+
+msgid "Connecting didn't finish. Press Connect to Aopy again."
+msgstr "Conectarea nu s-a terminat. Apasă din nou „Conectează-te la Aopy”."
+
+msgid "Connected. Aopy starts receiving data from this site within a minute."
+msgstr "Conectat. Aopy începe să primească datele acestui site în cel mult un minut."
+
+msgid "Connected to %s. Aopy starts receiving data from this site within a minute."
+msgstr "Conectat la %s. Aopy începe să primească datele acestui site în cel mult un minut."
+
+msgid "Aopy could not connect this store yet."
+msgstr "Aopy nu a putut conecta încă acest magazin."
+
+msgid "Store address mismatch."
+msgstr "Adresa magazinului nu se potrivește."
+
+# Test event.
+msgid "Test event sent."
+msgstr "Evenimentul de test a fost trimis."
+
+msgid "Test event failed."
+msgstr "Evenimentul de test a eșuat."
+
+msgid "No REST key is saved yet."
+msgstr "Nu este salvată încă nicio cheie REST."
+
+msgid "Aopy rejected the test event."
+msgstr "Aopy a respins evenimentul de test."
+
+msgid "Connected. Aopy accepted and stored the test event."
+msgstr "Conectat. Aopy a primit și a salvat evenimentul de test."
+
+msgid "Send test event"
+msgstr "Trimite un eveniment de test"
+
+msgid "Resend rejected orders"
+msgstr "Retrimite comenzile respinse"
+
+# Status table.
+msgid "Never"
+msgstr "Niciodată"
+
+msgid "Status"
+msgstr "Stare"
+
+msgid "Last successful send"
+msgstr "Ultima trimitere reușită"
+
+msgid "Last send error"
+msgstr "Ultima eroare la trimitere"
+
+msgid "None"
+msgstr "Niciuna"
+
+msgid "Orders Aopy rejected"
+msgstr "Comenzi respinse de Aopy"
+
+msgid "Orders with a refund Aopy rejected"
+msgstr "Comenzi cu o rambursare respinsă de Aopy"
+
+msgid "%d waiting for a resend"
+msgstr "%d în așteptare pentru retrimitere"
+
+msgid "Consent withdrawals waiting to reach Aopy"
+msgstr "Retrageri ale consimțământului care așteaptă să ajungă la Aopy"
+
+msgid "Connected to an Aopy store"
+msgstr "Conectat la un magazin Aopy"
+
+msgid "Yes"
+msgstr "Da"
+
+msgid "On-site tracker"
+msgstr "Tracker pe site"
+
+msgid "Loading on your storefront"
+msgstr "Se încarcă în magazinul tău"
+
+msgid "Aopy consent mode"
+msgstr "Modul de consimțământ Aopy"
+
+msgid "Unknown"
+msgstr "Necunoscut"
+
+msgid "Last reported to Aopy"
+msgstr "Ultima raportare către Aopy"
+
+msgid "Consent plugin (WP Consent API)"
+msgstr "Plugin de consimțământ (WP Consent API)"
+
+msgid "Detected"
+msgstr "Detectat"
+
+msgid "Not detected"
+msgstr "Nedetectat"
+
+msgid "Checkout opt-in"
+msgstr "Acord de marketing la finalizarea comenzii"
+
+msgid "Shown at checkout"
+msgstr "Afișat la finalizarea comenzii"
+
+msgid "Hidden"
+msgstr "Ascuns"
+
+msgid "Enabled"
+msgstr "Activat"
+
+msgid "Plugin version"
+msgstr "Versiunea pluginului"
+
+msgid "WooCommerce version"
+msgstr "Versiunea WooCommerce"
+
+msgid "WordPress version"
+msgstr "Versiunea WordPress"
+
+msgid "PHP version"
+msgstr "Versiunea PHP"
+
+msgid "You do not have permission to do that."
+msgstr "Nu ai permisiunea să faci asta."
+
+msgid "Aopy API URL"
+msgstr "Adresa API Aopy"
+
+msgid "Tracking"
+msgstr "Urmărire"
+
+msgid "Checkout newsletter opt-in"
+msgstr "Abonare la newsletter la finalizarea comenzii"
+
+msgid "Show a marketing opt-in checkbox at checkout"
+msgstr "Afișează o casetă de acord pentru marketing la finalizarea comenzii"
+
+msgid "Opt-in wording"
+msgstr "Textul acordului"
+
+msgid "Checkout opt-ins Aopy did not record"
+msgstr "Acorduri de marketing din finalizarea comenzii pe care Aopy nu le-a înregistrat"
+
+msgid "Re-queued %1$d order(s), %2$d refund(s) and %3$d checkout opt-in(s). They send in the background within a few minutes."
+msgstr "Au fost puse din nou la trimitere: %1$d comenzi, %2$d rambursări și %3$d acorduri de marketing. Se trimit în fundal, în câteva minute."
+
+msgid "%1$d waiting for a resend. Most recent reason: %2$s"
+msgstr "%1$d în așteptare pentru retrimitere. Cel mai recent motiv: %2$s"
+
+msgid "High-Performance Order Storage"
+msgstr "High-Performance Order Storage (HPOS)"
+
+msgid "Disabled (legacy post storage)"
+msgstr "Dezactivat (stocare clasică)"
+
+msgid "Aopy requires WooCommerce to be installed and active."
+msgstr "Aopy are nevoie de WooCommerce, instalat și activ."

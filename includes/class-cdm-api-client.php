@@ -27,7 +27,7 @@
  * add-to-cart, checkout and payment each made a synchronous POST with an 8 s
  * timeout inside the shopper's own request, so an Aopy slowdown added up to
  * 8 s to every add-to-cart on every store. Storefront sends now build their
- * body here (the *_body() methods, so the envelope has ONE definition) and
+ * body in Aopy_Api_Bodies (so the envelope has ONE definition) and
  * hand it to Aopy_Send_Queue, which delivers it from Action Scheduler through
  * deliver(). What still calls post() directly runs in wp-admin or in Action
  * Scheduler: the connection test, the heartbeat, the refund hook and the
@@ -210,18 +210,6 @@ class Aopy_Api_Client {
 	}
 
 	/**
-	 * @param array|WP_Error $result
-	 * @return array|null Decoded body of a 401 `clock_skew` answer, else null.
-	 */
-	private static function clock_skew_body( $result ) {
-		if ( is_wp_error( $result ) || 401 !== (int) wp_remote_retrieve_response_code( $result ) ) {
-			return null;
-		}
-		$parsed = json_decode( (string) wp_remote_retrieve_body( $result ), true );
-		return ( is_array( $parsed ) && isset( $parsed['error'] ) && 'clock_skew' === $parsed['error'] ) ? $parsed : null;
-	}
-
-	/**
 	 * The server's clock from a clock_skew answer, or null when the answer is not
 	 * one or its `now` cannot be trusted: not an integer, before 2023, or more than
 	 * 24 h from this store's clock (a bad value must never move every signature).
@@ -230,7 +218,7 @@ class Aopy_Api_Client {
 	 * @return int|null
 	 */
 	private static function clock_skew_server_time( $result ) {
-		$parsed = self::clock_skew_body( $result );
+		$parsed = Aopy_Send_Result::clock_skew_body( $result );
 		if ( null === $parsed || ! isset( $parsed['now'] ) || ! is_int( $parsed['now'] ) ) {
 			return null;
 		}
@@ -274,68 +262,14 @@ class Aopy_Api_Client {
 		return self::post( $path, $body );
 	}
 
-	/**
-	 * A send counts as FAILED-BUT-RETRYABLE on a transport error or any
-	 * 5xx/429 -- the cases where repeating the identical request can succeed. A
-	 * 4xx (revoked key, malformed body) is a deterministic rejection: retrying
-	 * repeats the same request forever, so it is terminal and surfaced on the
-	 * settings screen for the merchant to fix instead.
-	 *
-	 * ONE DEFINITION, deliberately. This lived privately in Aopy_Order_Tracker
-	 * while Aopy_Refund_Tracker had its own weaker rule -- `is_wp_error` only --
-	 * so a refund that got a 500 was marked sent and never retried, silently
-	 * leaving a retracted conversion standing at the ad platforms (D-14).
-	 *
-	 * A 401 `clock_skew` is the one 4xx that IS retryable: the key is fine, only
-	 * this store's clock is off, and the next send signs with the offset learned
-	 * from that answer. Treating it as terminal would lose every order of a store
-	 * whose clock is wrong.
-	 *
-	 * @param array|WP_Error $result Raw return value of any method on this class.
-	 * @return bool
-	 */
+	/** The answer rules live in Aopy_Send_Result; kept here because every send path asks this class. */
 	public static function send_failed( $result ) {
-		if ( is_wp_error( $result ) ) {
-			return true;
-		}
-		$code = (int) wp_remote_retrieve_response_code( $result );
-		return ( 429 === $code || $code >= 500 || null !== self::clock_skew_body( $result ) );
+		return Aopy_Send_Result::send_failed( $result );
 	}
 
-	/**
-	 * A send was PERMANENTLY REJECTED: a 4xx other than 429 (revoked key,
-	 * malformed body, unknown store). Repeating the identical request cannot
-	 * succeed, so it is not retried -- but it is NOT "tracked" either
-	 * (Aopy tracking repair W2, 2026-09-07, audit F23). Until 1.3.1
-	 * send_conversion() treated every non-retryable result as completion and
-	 * stamped the order tracked, so an order rejected while the key was wrong
-	 * stayed skipped forever after the key was fixed. A rejected order is now
-	 * an explicit, repairable state with its own resend action.
-	 *
-	 * @param array|WP_Error $result Raw return value of any method on this class.
-	 * @return bool
-	 */
+	/** @see Aopy_Send_Result::send_rejected() */
 	public static function send_rejected( $result ) {
-		if ( is_wp_error( $result ) ) {
-			return false;
-		}
-		$code = (int) wp_remote_retrieve_response_code( $result );
-		return ( $code >= 400 && $code < 500 && 429 !== $code && null === self::clock_skew_body( $result ) );
-	}
-
-	/**
-	 * Operator-readable, bounded description of a rejected response.
-	 *
-	 * @param array|WP_Error $result
-	 * @return string
-	 */
-	public static function rejection_detail( $result ) {
-		if ( is_wp_error( $result ) ) {
-			return substr( (string) $result->get_error_message(), 0, 500 );
-		}
-		$code = (int) wp_remote_retrieve_response_code( $result );
-		$body = (string) wp_remote_retrieve_body( $result );
-		return substr( 'HTTP ' . $code . ': ' . $body, 0, 500 );
+		return Aopy_Send_Result::send_rejected( $result );
 	}
 
 	/**
@@ -405,113 +339,7 @@ class Aopy_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public static function identify( $aid, $email, $extra, $consent ) {
-		return self::post( '/api/track/identify', self::identify_body( $aid, $email, $extra, $consent ) );
-	}
-
-	/**
-	 * The /api/track/identify body. `cp` is read HERE, so a caller that queues
-	 * the body reads the shopper's purposes in the shopper's request.
-	 *
-	 * @param string $aid
-	 * @param string $email
-	 * @param array  $extra
-	 * @param string $consent
-	 * @return array
-	 */
-	public static function identify_body( $aid, $email, $extra, $consent ) {
-		return array_merge(
-			array(
-				'aid'   => $aid,
-				'email' => $email,
-				'c'     => $consent,
-				'cp'    => Aopy_Consent::purposes(),
-			),
-			$extra
-		);
-	}
-
-	/**
-	 * Builds a batch of one or more events -- mirrors POST /api/track's batchSchema
-	 * (aid/events/c). No `tk` field: this plugin authenticates exclusively
-	 * via the REST key, which resolves the organization on its own.
-	 *
-	 * @param string $aid     Same anonymous id passed to identify() for this
-	 *                        visitor/order, so the event attributes to the
-	 *                        contact identify() just linked.
-	 * @param array  $events  Array of { event, properties } wire events.
-	 * @param string $consent granted|denied|unknown (Aopy_Consent::state()).
-	 *                        Stating it is mandatory on the REST rail -- a batch
-	 *                        that omits `c` is logged today and 400s from
-	 *                        SERVER_RAIL_CONSENT_REQUIRED_FROM. `unknown` is a
-	 *                        valid, honest answer and hands the decision to the
-	 *                        organization's own consent mode.
-	 * @return array The /api/track body, delivered later by Aopy_Send_Queue.
-	 *               `cp` is read here, in the shopper's request -- the worker
-	 *               that posts it has no shopper and no consent cookies.
-	 */
-	public static function track_body( $aid, $events, $consent ) {
-		return array(
-			'aid'      => $aid,
-			'events'   => $events,
-			'c'        => $consent,
-			// Purpose-specific consent (2026-09-07). `c` alone is
-			// measurement consent; without `cp.ad === 'granted'` Aopy ships
-			// no hashed identifier to any ad platform for this visitor.
-			'cp'       => Aopy_Consent::purposes(),
-			// WHICH store these events came from -- the same hint
-			// order-confirm and order-refund already send. Only read on
-			// this REST-key rail, and only for store-namespaced events
-			// (order/refund/checkout); an org with a connected storefront
-			// otherwise resolves to `ambiguous: multiple_stores` and those
-			// events are dropped. Older plugin builds that omit it keep
-			// working -- the field is optional server-side.
-			'storeUrl' => home_url(),
-			// WHO sent it (1.7.2): Aopy reads this plugin's cart events by its
-			// own rules -- `price` is the unit price and a quantity change
-			// sends only the difference -- and every other REST caller by the
-			// documented contract. Top-level `ctxSrc`, the field this (v0)
-			// body format carries; a `ctx` object would be dropped.
-			'ctxSrc'   => 'woo_php',
-		);
-	}
-
-	/**
-	 * BUILDS A WITHDRAWAL -- the one body in this class that states
-	 * `c => 'denied'`.
-	 *
-	 * Every other method here hardcodes `'granted'` because it only ever runs
-	 * behind a passed consent gate, which left this plugin structurally
-	 * unable to say the one thing a data subject is most entitled to have
-	 * recorded. Aopy's /api/track writes the `consent_update` ledger row from
-	 * the envelope's `c` BEFORE the gate drops the batch, so a denial batch
-	 * is stored as a refusal and its carrier event is discarded -- which is
-	 * exactly the intent.
-	 *
-	 * PII-FREE BY CONSTRUCTION: visitor id, decision, timestamp. No email, no
-	 * order, no product, no properties, no storeUrl. This is the one request
-	 * made on behalf of someone who said no.
-	 *
-	 * @param string $aid Session visitor id the grants were filed under.
-	 * @return array The /api/track body, delivered later by Aopy_Send_Queue.
-	 */
-	public static function consent_denied_body( $aid ) {
-		// A statistics withdrawal denies the storage purpose. The other
-		// purposes are stated as the consent API reports them right now (a
-		// shopper may keep marketing while refusing statistics, or the
-		// reverse); the server takes the most restrictive reading per purpose.
-		$purposes       = Aopy_Consent::purposes();
-		$purposes['an'] = Aopy_Consent::STATE_DENIED;
-		return array(
-			'aid'    => $aid,
-			'c'      => 'denied',
-			'cp'     => $purposes,
-			'events' => array(
-				array(
-					'event'     => 'consent_update',
-					'timestamp' => (int) round( microtime( true ) * 1000 ),
-				),
-			),
-		);
+		return self::post( '/api/track/identify', Aopy_Api_Bodies::identify_body( $aid, $email, $extra, $consent ) );
 	}
 
 	/**
@@ -573,105 +401,6 @@ class Aopy_Api_Client {
 	 */
 	public static function log_failure( $path, $message ) {
 		self::log_error( $path, $message );
-	}
-
-	/**
-	 * MERCHANT-DRIVEN CONNECTION TEST -- the thing 1.2.2 documented and did not
-	 * have.
-	 *
-	 * Aopy_Order_Tracker::send_failed() treats a 4xx as terminal and "left for
-	 * the merchant to fix via the connection test on the settings screen". No
-	 * such test existed, so a revoked or mistyped key was a permanent, invisible
-	 * outage: the settings page said "Tracking is active" and meant only "a
-	 * string starting with rk_ is stored".
-	 *
-	 * Sends a real, minimal batch on the real rail with the real key, so a pass
-	 * proves the whole path -- DNS, TLS, the merchant's outbound firewall, the
-	 * key itself, and the organization's consent mode -- rather than any subset
-	 * of it a synthetic ping would prove.
-	 *
-	 * `c: unknown` because there is no shopper here: this is the merchant
-	 * pressing a button in wp-admin. Under a strict-mode organization Aopy
-	 * answers 200 with `stored: 0, reason: consent_denied`, which is a PASS for
-	 * connectivity and is reported as exactly that -- not as a failure, and not
-	 * as an unqualified success either.
-	 *
-	 * @return array { ok: bool, status: int, message: string }
-	 */
-	public static function test_ping() {
-		if ( ! self::is_configured() ) {
-			return array(
-				'ok'      => false,
-				'status'  => 0,
-				'message' => __( 'No REST key is saved yet.', 'aopy-for-woocommerce' ),
-			);
-		}
-
-		$result = self::post(
-			'/api/track',
-			array(
-				'aid'      => 'wc_test_' . substr( md5( home_url() . (string) time() ), 0, 16 ),
-				'c'        => Aopy_Consent::STATE_UNKNOWN,
-				'storeUrl' => home_url(),
-				'events'   => array(
-					array(
-						'event'      => 'test_ping',
-						'timestamp'  => (int) round( microtime( true ) * 1000 ),
-						'properties' => array( 'source' => 'woocommerce_plugin_settings' ),
-					),
-				),
-			)
-		);
-
-		if ( is_wp_error( $result ) ) {
-			return array(
-				'ok'      => false,
-				'status'  => 0,
-				'message' => $result->get_error_message(),
-			);
-		}
-
-		$status = (int) wp_remote_retrieve_response_code( $result );
-		$body   = (string) wp_remote_retrieve_body( $result );
-		$parsed = json_decode( $body, true );
-		$reason = ( is_array( $parsed ) && isset( $parsed['reason'] ) ) ? (string) $parsed['reason'] : '';
-
-		if ( $status < 200 || $status >= 300 ) {
-			$message = ( is_array( $parsed ) && isset( $parsed['message'] ) )
-				? (string) $parsed['message']
-				: substr( $body, 0, 300 );
-			return array(
-				'ok'      => false,
-				'status'  => $status,
-				'message' => '' !== $message ? $message : __( 'Aopy rejected the test event.', 'aopy-for-woocommerce' ),
-			);
-		}
-
-		if ( 'events_rejected' === $reason ) {
-			// The key and the transport are proven -- Aopy authenticated the
-			// request -- but it refused the payload. Reporting this as an
-			// unqualified success would be the "green install that collects
-			// nothing" failure this button exists to end.
-			return array(
-				'ok'      => true,
-				'status'  => $status,
-				'message' => __( 'Connected and authenticated, but Aopy rejected the test payload. Your key works; please report this to Aopy support.', 'aopy-for-woocommerce' ),
-			);
-		}
-
-		if ( 'consent_denied' === $reason || 'consent_required' === $reason ) {
-			return array(
-				'ok'      => true,
-				'status'  => $status,
-				'message' => __( 'Connected. Aopy accepted the request and deliberately did not store the test event, because your Aopy account is set to strict consent and a settings-page test has no shopper consent behind it. Real orders are unaffected.', 'aopy-for-woocommerce' ),
-			);
-		}
-
-		return array(
-			'ok'      => true,
-			'status'  => $status,
-			'message' => __( 'Connected. Aopy accepted and stored the test event.', 'aopy-for-woocommerce' ),
-		);
 	}
 
 	/**

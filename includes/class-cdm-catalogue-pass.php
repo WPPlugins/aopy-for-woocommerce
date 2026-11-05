@@ -108,10 +108,10 @@ class Aopy_Catalogue_Pass {
 				continue;
 			}
 			if ( Aopy_Api_Client::send_failed( $result ) ) {
-				self::retry( $run, Aopy_Api_Client::rejection_detail( $result ) );
+				self::retry( $run, Aopy_Send_Result::rejection_detail( $result ) );
 				return;
 			}
-			self::drop( Aopy_Api_Client::rejection_detail( $result ) );
+			self::drop( Aopy_Send_Result::rejection_detail( $result ) );
 			return;
 		}
 		update_option( Aopy_Catalogue::OPTION_RUN, $run, false );

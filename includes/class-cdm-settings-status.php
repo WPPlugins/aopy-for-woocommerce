@@ -157,6 +157,43 @@ class Aopy_Settings_Status {
 					)
 					: __( 'None', 'aopy-for-woocommerce' )
 			);
+			// 1.11.0 (R1-531): refunds rejected on a delivered order, and consent
+			// withdrawals still waiting for Aopy to answer.
+			$rejected_refunds = Aopy_Refund_Tracker::rejected_refund_orders( 200 );
+			self::status_row(
+				__( 'Orders with a refund Aopy rejected', 'aopy-for-woocommerce' ),
+				count( $rejected_refunds ) > 0
+					? sprintf(
+						/* translators: %d: number of orders */
+						__( '%d waiting for a resend', 'aopy-for-woocommerce' ),
+						count( $rejected_refunds )
+					)
+					: __( 'None', 'aopy-for-woocommerce' )
+			);
+			// Review S1: a checkout opt-in Aopy did not record (its final answer,
+			// or the retry ladder running out) is resent by the same button.
+			$rejected_optins = Aopy_Optin::rejected_optin_orders( 200 );
+			self::status_row(
+				__( 'Checkout opt-ins Aopy did not record', 'aopy-for-woocommerce' ),
+				count( $rejected_optins ) > 0
+					? sprintf(
+						/* translators: %d: number of orders */
+						__( '%d waiting for a resend', 'aopy-for-woocommerce' ),
+						count( $rejected_optins )
+					)
+					: __( 'None', 'aopy-for-woocommerce' )
+			);
+			$withdrawals = Aopy_Send_Queue::consent_waiting();
+			self::status_row(
+				__( 'Consent withdrawals waiting to reach Aopy', 'aopy-for-woocommerce' ),
+				$withdrawals > 0
+					? sprintf(
+						/* translators: %d: number of withdrawals */
+						__( '%d, sent again until Aopy answers, for up to 30 days', 'aopy-for-woocommerce' ),
+						$withdrawals
+					)
+					: __( 'None', 'aopy-for-woocommerce' )
+			);
 			self::status_row(
 				__( 'Connected to an Aopy store', 'aopy-for-woocommerce' ),
 				Aopy_Heartbeat::is_linked()
@@ -216,10 +253,11 @@ class Aopy_Settings_Status {
 					'<p>%s</p>',
 					esc_html(
 						sprintf(
-							/* translators: 1: orders re-queued, 2: refunds re-queued */
-							__( 'Re-queued %1$d order(s) and %2$d refund(s). They send in the background within a few minutes.', 'aopy-for-woocommerce' ),
+							/* translators: 1: orders re-queued, 2: refunds re-queued, 3: checkout opt-ins re-queued */
+							__( 'Re-queued %1$d order(s), %2$d refund(s) and %3$d checkout opt-in(s). They send in the background within a few minutes.', 'aopy-for-woocommerce' ),
 							(int) $resend_result['orders'],
-							(int) $resend_result['refunds']
+							(int) $resend_result['refunds'],
+							isset( $resend_result['optins'] ) ? (int) $resend_result['optins'] : 0
 						)
 					)
 				);
@@ -229,7 +267,7 @@ class Aopy_Settings_Status {
 				'secondary',
 				'submit',
 				false,
-				( $configured && count( $rejected ) > 0 ) ? array() : array( 'disabled' => 'disabled' )
+				( $configured && count( $rejected ) + count( $rejected_refunds ) + count( $rejected_optins ) > 0 ) ? array() : array( 'disabled' => 'disabled' )
 			);
 			?>
 			<p class="description">

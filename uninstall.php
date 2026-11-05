@@ -58,6 +58,9 @@ if ( function_exists( 'as_unschedule_all_actions' ) ) {
 	as_unschedule_all_actions( 'aopy_retry_order_send' );
 	as_unschedule_all_actions( 'aopy_retry_refund_send' );
 	as_unschedule_all_actions( 'aopy_send_queued' );
+	// Opt-in retry chain and the one-shot outage re-send (class-cdm-retry.php, 1.11.0).
+	as_unschedule_all_actions( 'aopy_retry_optin_send' );
+	as_unschedule_all_actions( 'aopy_requeue_outage_rejects' );
 	// Coupon-command poll chain and verdict retries (class-cdm-commands.php, 1.9.0).
 	as_unschedule_all_actions( 'aopy_command_poll' );
 	as_unschedule_all_actions( 'aopy_command_result' );
@@ -107,6 +110,10 @@ $aopy_options = array(
 	'aopy_last_send_ok_at',
 	'aopy_last_send_error',
 	'aopy_clock_offset',
+	// Storefront send-queue index: order and size of the queued sends (class-cdm-send-queue.php, 1.11.0).
+	'aopy_send_queue_index',
+	// Last withdrawal-index prune (class-cdm-consent-queue.php, 1.11.0).
+	'aopy_consent_prune_at',
 	// Heartbeat state, including the cached public tracking key
 	// (class-cdm-heartbeat.php).
 	'aopy_public_key',
@@ -120,6 +127,7 @@ $aopy_options = array(
 	'aopy_version_seen',
 	'aopy_connect_refused',
 	'aopy_data_path',
+	'aopy_price_drop_active',
 	'aopy_store_block_off_until',
 	// Coupon commands: poll backoff, recent verdicts, run lock (class-cdm-commands.php).
 	'aopy_cmd_backoff',

@@ -102,7 +102,7 @@ class Aopy_Commands_Poller {
 		if ( 429 === $code ) {
 			return max( 60, self::retry_after( $result ) );
 		}
-		if ( Aopy_Api_Client::send_failed( $result ) ) {
+		if ( Aopy_Send_Result::server_unavailable( $result ) ) {
 			// Transport error, 5xx or an unrecoverable clock skew: Aopy or the
 			// network is down. Back off from the idle pace, never faster than it.
 			$failures = self::note_failure( 'down' );

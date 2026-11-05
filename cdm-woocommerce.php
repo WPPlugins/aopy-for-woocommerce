@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aopy for WooCommerce
  * Description: Connects your WooCommerce store to Aopy (aopy.com) for email marketing, abandoned-cart recovery and automation. Adds a checkout newsletter opt-in and one-click cart-recovery links, and reports orders and refunds server-side. GDPR-aware via the WP Consent API.
- * Version: 1.10.2
+ * Version: 1.11.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -13,6 +13,7 @@
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: aopy-for-woocommerce
+ * Domain Path: /languages
  *
  * There is deliberately NO plugin-homepage header above. WordPress.org's
  * upload validator rejects a submission that gives the plugin and author
@@ -108,7 +109,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'AOPY_WOOCOMMERCE_VERSION', '1.10.2' );
+define( 'AOPY_WOOCOMMERCE_VERSION', '1.11.0' );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_FILE', __FILE__ );
 define( 'AOPY_WOOCOMMERCE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -131,6 +132,15 @@ add_action(
 			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
 			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', __FILE__, true );
 		}
+	}
+);
+
+// 1.11.0: the bundled translations (languages/). On `init`, as WordPress 6.7+
+// expects, so no translated string is read before it.
+add_action(
+	'init',
+	function() {
+		load_plugin_textdomain( 'aopy-for-woocommerce', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
 	}
 );
 
@@ -157,7 +167,11 @@ add_action(
 
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-consent.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-attribution.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-send-result.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-api-bodies.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-api-client.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-connection-test.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-consent-queue.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-send-queue.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-optin.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-heartbeat-store.php';
@@ -180,6 +194,7 @@ add_action(
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-settings-status.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-connect.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-retry.php';
+		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-order-body.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-order-tracker.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-cart-tracker.php';
 		require_once AOPY_WOOCOMMERCE_PLUGIN_DIR . 'includes/class-cdm-refund-tracker.php';

@@ -142,10 +142,10 @@ class Aopy_Reviews_Pass {
 			return 'shrunk';
 		}
 		if ( 413 === $code || 400 === $code ) {
-			Aopy_Api_Client::log_failure( Aopy_Reviews_Push::PATH, 'Aopy refused a ' . $kind . ' batch of ' . count( $items ) . ' reviews; they are kept and tried again in a day: ' . Aopy_Api_Client::rejection_detail( $result ) );
+			Aopy_Api_Client::log_failure( Aopy_Reviews_Push::PATH, 'Aopy refused a ' . $kind . ' batch of ' . count( $items ) . ' reviews; they are kept and tried again in a day: ' . Aopy_Send_Result::rejection_detail( $result ) );
 			return 'refused';
 		}
-		return self::retry( $option, $state, Aopy_Api_Client::rejection_detail( $result ), self::retry_after( $result ), $field );
+		return self::retry( $option, $state, Aopy_Send_Result::rejection_detail( $result ), self::retry_after( $result ), $field );
 	}
 
 	/** @return array The wire body (contract v1): exactly v, run_id, seq, kind, items. */

@@ -43,6 +43,17 @@ class Aopy_Refund_Tracker {
 	/** Per-refund permanent rejection (1.3.1, audit F23): `<prefix><refund_id>` => detail. */
 	const REFUND_REJECTED_META_PREFIX = '_aopy_refund_rejected_';
 
+	/**
+	 * 1.11.0: 'yes' on the ORDER while any of its refunds is rejected. The
+	 * per-refund keys cannot be queried by prefix, and the order itself is
+	 * usually delivered, so without this the Resend button never reached a
+	 * rejected refund.
+	 */
+	const REFUND_REJECTED_MARKER = '_aopy_refund_rejected';
+
+	/** Refund answers that depend on Aopy's state, not on the request: the order has not landed there (yet). */
+	const ORDER_MISSING_ERRORS = array( 'order_not_found', 'contact_not_found' );
+
 	public static function init() {
 		// Signature per WooCommerce core: ( $order_id, $refund_id ).
 		add_action( 'woocommerce_order_refunded', array( __CLASS__, 'handle_refund' ), 20, 2 );
@@ -120,7 +131,7 @@ class Aopy_Refund_Tracker {
 		);
 
 		// Same rule as the order rail: state the frozen decision, say nothing
-		// when there is nothing true to say. See build_order_confirm_body().
+		// when there is nothing true to say. See Aopy_Order_Body::build_order_confirm_body().
 		$consent_state = Aopy_Attribution::order_consent_state( $order );
 		if ( Aopy_Consent::STATE_UNKNOWN !== $consent_state ) {
 			$body['consent'] = $consent_state;
@@ -141,14 +152,21 @@ class Aopy_Refund_Tracker {
 		$result = Aopy_Api_Client::track_refund( $body );
 
 		if ( Aopy_Api_Client::send_rejected( $result ) ) {
-			// PERMANENT rejection (1.3.1, audit F23): not sent, not retried,
-			// recorded per refund so it can be resent after the cause is fixed.
-			$order->update_meta_data( self::REFUND_REJECTED_META_PREFIX . (int) $refund_id, Aopy_Api_Client::rejection_detail( $result ) );
-			$order->save();
+			// PERMANENT rejection (1.3.1, audit F23): only a 4xx Aopy marked
+			// `final` (1.11.0). Not sent, not retried, recorded per refund so it
+			// can be resent after the cause is fixed.
+			self::mark_rejected( $order, (int) $refund_id, Aopy_Send_Result::rejection_detail( $result ) );
 			return;
 		}
 
 		if ( Aopy_Api_Client::send_failed( $result ) ) {
+			// G6 (1.11.0): Aopy does not have the order this refund reverses --
+			// it was lost on its way, or is still being stored. Send the order
+			// again first; the refund's own retry follows on the ladder.
+			$code = is_wp_error( $result ) ? 0 : (int) wp_remote_retrieve_response_code( $result );
+			if ( 404 === $code && in_array( Aopy_Send_Result::error_code( $result ), self::ORDER_MISSING_ERRORS, true ) ) {
+				Aopy_Retry::resend_order_for_refund( $order );
+			}
 			// NOT marked sent, and handed to the retry chain (D-14).
 			//
 			// This branch used to test is_wp_error() alone, so a 500 or a 429
@@ -158,13 +176,67 @@ class Aopy_Refund_Tracker {
 			// There is no natural second chance either: woocommerce_order_refunded
 			// fires once per refund. Retrying cannot double-retract, because the
 			// server dedups on refundId.
-			Aopy_Retry::schedule_refund_retry( $order->get_id(), (int) $refund_id, (int) $attempt );
+			Aopy_Retry::schedule_refund_retry( $order->get_id(), (int) $refund_id, (int) $attempt, $result );
 			return;
 		}
 
 		$order->update_meta_data( $sent_key, 'yes' );
 		$order->delete_meta_data( self::REFUND_REJECTED_META_PREFIX . (int) $refund_id );
+		if ( ! self::has_rejected_refund( $order ) ) {
+			$order->delete_meta_data( self::REFUND_REJECTED_MARKER );
+		}
 		$order->save();
+	}
+
+	/**
+	 * Records one rejected refund (Aopy's final answer, or the ladder running
+	 * out) and marks the order so the Resend button finds it.
+	 *
+	 * @param WC_Order $order
+	 * @param int      $refund_id
+	 * @param string   $detail
+	 */
+	public static function mark_rejected( $order, $refund_id, $detail ) {
+		$order->update_meta_data( self::REFUND_REJECTED_META_PREFIX . (int) $refund_id, (string) $detail );
+		$order->update_meta_data( self::REFUND_REJECTED_MARKER, 'yes' );
+		$order->save();
+	}
+
+	/**
+	 * Orders holding a rejected refund, newest first. Bounded like the
+	 * rejected-orders list. A refund rejected before 1.11.0 carries no marker
+	 * and is reached only when its order is itself rejected.
+	 *
+	 * @param int $limit
+	 * @return WC_Order[]
+	 */
+	public static function rejected_refund_orders( $limit = 200 ) {
+		if ( ! function_exists( 'wc_get_orders' ) ) {
+			return array();
+		}
+		$orders = wc_get_orders(
+			array(
+				'limit'      => (int) $limit,
+				'orderby'    => 'date',
+				'order'      => 'DESC',
+				'meta_key'   => self::REFUND_REJECTED_MARKER, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => 'yes', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			)
+		);
+		return is_array( $orders ) ? $orders : array();
+	}
+
+	/**
+	 * @param WC_Order $order
+	 * @return bool Whether any per-refund rejection key is left on the order.
+	 */
+	private static function has_rejected_refund( $order ) {
+		foreach ( $order->get_meta_data() as $meta ) {
+			if ( 0 === strpos( (string) $meta->key, self::REFUND_REJECTED_META_PREFIX ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -191,6 +263,10 @@ class Aopy_Refund_Tracker {
 			$order->save();
 			Aopy_Retry::schedule_refund_retry( $order->get_id(), $refund_id, 0 );
 			$count++;
+		}
+		if ( 'yes' === $order->get_meta( self::REFUND_REJECTED_MARKER, true ) ) {
+			$order->delete_meta_data( self::REFUND_REJECTED_MARKER );
+			$order->save();
 		}
 		return $count;
 	}

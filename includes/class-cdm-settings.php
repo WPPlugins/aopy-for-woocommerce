@@ -58,16 +58,9 @@ class Aopy_Settings {
 		}
 		check_admin_referer( self::RESEND_NONCE );
 
-		$orders  = Aopy_Order_Tracker::rejected_orders( 200 );
-		$refunds = 0;
-		foreach ( $orders as $order ) {
-			$refunds += Aopy_Refund_Tracker::resend_rejected_for_order( $order );
-		}
-		$requeued = Aopy_Order_Tracker::resend_rejected( 200 );
-
 		set_transient(
 			'aopy_resend_result_' . get_current_user_id(),
-			array( 'orders' => $requeued, 'refunds' => $refunds ),
+			Aopy_Retry::resend_all_rejected( 200 ),
 			MINUTE_IN_SECONDS
 		);
 
@@ -219,7 +212,7 @@ class Aopy_Settings {
 		}
 		check_admin_referer( self::TEST_NONCE );
 
-		$result = Aopy_Api_Client::test_ping();
+		$result = Aopy_Connection_Test::run();
 
 		// Per-user and short-lived: the outcome belongs to the person who
 		// pressed the button, and a stale result read by someone else an hour

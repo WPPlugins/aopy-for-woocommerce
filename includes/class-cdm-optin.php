@@ -71,6 +71,9 @@ class Aopy_Optin {
 	 *  and any retry cannot re-send it. */
 	const ORDER_META_SENT = '_aopy_optin_sent';
 
+	/** 1.11.0: why the grant was not recorded -- Aopy's final answer, or the retry ladder running out. */
+	const ORDER_META_REJECTED = '_aopy_optin_rejected';
+
 	/** Classic-checkout form field name. */
 	const FIELD_NAME = 'aopy_optin';
 
@@ -282,8 +285,9 @@ class Aopy_Optin {
 	 * with no consent-management plugin can still take a valid email opt-in.
 	 *
 	 * @param WC_Order $order
+	 * @param int      $attempt Retry attempt (0 = the send right after the conversion landed).
 	 */
-	public static function deliver_for_order( $order ) {
+	public static function deliver_for_order( $order, $attempt = 0 ) {
 		if ( ! $order instanceof WC_Order ) {
 			return;
 		}
@@ -336,17 +340,77 @@ class Aopy_Optin {
 
 		$result = Aopy_Api_Client::identify( $aid, $email, $extra, Aopy_Consent::STATE_GRANTED );
 
-		if ( Aopy_Api_Client::send_failed( $result ) ) {
-			// Left unmarked so a later hook on the same order retries it. Not
-			// handed to Action Scheduler: unlike a conversion, this grant is
-			// re-derivable from order meta forever, and a subscription arriving
-			// on the next order-status transition is a materially better outcome
-			// than a retry chain that can outlive a merchant switching the
-			// feature off.
+		if ( Aopy_Api_Client::send_rejected( $result ) ) {
+			// Aopy's final answer: recorded, never marked sent, not retried.
+			$order->update_meta_data( self::ORDER_META_REJECTED, Aopy_Send_Result::rejection_detail( $result ) );
+			$order->save();
 			return;
 		}
 
+		if ( Aopy_Api_Client::send_failed( $result ) ) {
+			// Left unmarked and handed to its own chain (1.11.0). Until then it
+			// waited for "a later hook on the same order", which never came:
+			// every later hook returns once the order is tracked, and this only
+			// runs after it is. Each retry re-checks the tracking switch and the
+			// key above, so switching tracking off stops the chain.
+			Aopy_Retry::schedule_optin_retry( $order->get_id(), $attempt, $result );
+			return;
+		}
+
+		// Only a 2xx gets here (R1-531): a 402 or a bodyless 4xx is not a recorded grant.
 		$order->update_meta_data( self::ORDER_META_SENT, 'yes' );
+		$order->delete_meta_data( self::ORDER_META_REJECTED );
 		$order->save();
+	}
+
+	/**
+	 * Orders whose opt-in Aopy did not record: its final answer, or the retry
+	 * ladder running out. Read by the settings status panel and the Resend
+	 * button, like rejected orders and refunds (1.11.0 review S1).
+	 *
+	 * @param int $limit
+	 * @return WC_Order[] Newest first, at most $limit.
+	 */
+	public static function rejected_optin_orders( $limit = 200 ) {
+		if ( ! function_exists( 'wc_get_orders' ) ) {
+			return array();
+		}
+		$orders = wc_get_orders(
+			array(
+				'limit'        => (int) $limit,
+				'orderby'      => 'date',
+				'order'        => 'DESC',
+				'meta_key'     => self::ORDER_META_REJECTED, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_compare' => 'EXISTS',
+			)
+		);
+		return is_array( $orders ) ? $orders : array();
+	}
+
+	/**
+	 * Puts every rejected opt-in back on its retry chain at attempt 0. Without
+	 * Action Scheduler nothing could send it, so the rejection stays visible.
+	 *
+	 * @param int $limit
+	 * @return int Opt-ins re-queued.
+	 */
+	public static function resend_rejected( $limit = 200 ) {
+		if ( ! function_exists( 'as_enqueue_async_action' ) ) {
+			return 0;
+		}
+		$count = 0;
+		foreach ( self::rejected_optin_orders( $limit ) as $order ) {
+			if ( ! $order instanceof WC_Order ) {
+				continue;
+			}
+			$order->delete_meta_data( self::ORDER_META_REJECTED );
+			$order->save();
+			$args = array( (int) $order->get_id(), 0 );
+			if ( ! function_exists( 'as_has_scheduled_action' ) || ! as_has_scheduled_action( Aopy_Retry::OPTIN_RETRY_HOOK, $args, Aopy_Retry::GROUP ) ) {
+				as_enqueue_async_action( Aopy_Retry::OPTIN_RETRY_HOOK, $args, Aopy_Retry::GROUP );
+			}
+			$count++;
+		}
+		return $count;
 	}
 }

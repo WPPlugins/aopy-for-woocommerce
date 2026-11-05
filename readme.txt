@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.10.2
+Stable tag: 1.11.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -105,6 +105,14 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.11.0 =
+* Fixed: when Aopy is briefly unreachable, the plugin now keeps your orders, refunds, newsletter sign-ups and shoppers' cookie choices and sends them again automatically, for up to about 31 hours (a cookie withdrawal for up to 30 days). Before, an error page shown instead of Aopy could mark orders as rejected and drop the rest.
+* Fixed: orders that were marked rejected while Aopy was unreachable on 3 November 2026 are sent again once, automatically, when you install this update, if they were rejected in the last 7 days. Nothing to press.
+* Improved: an order that still cannot be sent after all retries now shows under "Orders Aopy rejected" on the settings screen, ready for "Resend rejected orders", instead of being given up silently. The resend button now also re-sends rejected refunds.
+* Improved: the settings screen shows refunds Aopy rejected and cookie withdrawals still waiting to reach Aopy.
+* Fixed: the "Notify me when the price drops" button no longer shows on your product pages while your Aopy Price Drop automation is off. The plugin now also comes with a Romanian translation.
+* Note: while Aopy is unreachable, the plugin keeps at most 500 waiting sends (5 MB) on your server; past that the oldest cart events are dropped first, never a cookie withdrawal.
 
 = 1.10.2 =
 * Added: stores whose firewall blocks Aopy can now send their product reviews to Aopy through this plugin, so reviews work in Aopy there too. When Aopy asks for it, the plugin sends your approved reviews in the background, then each new, edited, hidden or deleted review about a minute later (the data section above lists when all of them go again); your shoppers never wait for it.

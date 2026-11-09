@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.11.0
+Stable tag: 1.12.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -36,11 +36,13 @@ Aopy for WooCommerce connects your store to Aopy (aopy.com), the email marketing
 
 This plugin is an interface to **Aopy**, a third-party marketing service at [aopy.com](https://aopy.com). The plugin does nothing on its own -- it requires an Aopy account and a REST key from that account. Order and cart data from your store is transmitted to Aopy's servers so it can power your segments, automations, and advertising conversion reporting.
 
-**Data sent to Aopy when an order is paid:** order ID, order total, currency, and for each line item its product ID, SKU, name, category, quantity and unit price; plus the billing email address, and -- when present on the order -- the billing phone number, first name, last name, and the customer's IP address and browser user-agent as recorded by WooCommerce on the order.
+**Data sent to Aopy when an order is paid:** order ID, order total, currency, and for each line item its product ID, SKU, name, category, quantity and unit price; plus the billing email address, and -- when present on the order -- the billing phone number, first name, last name, and the customer's IP address and browser user-agent as recorded by WooCommerce on the order; and a one-way fingerprint (SHA-256) of the order key, never the key itself.
 
 **Advertising click identifiers, when present:** the values of your own Meta Pixel's `_fbp` and `_fbc` cookies, and any `fbclid`, `gclid`, `gbraid`, `wbraid` or `ttclid` parameter present in the address the visitor arrived on. These identify the ad click, not the person, and are forwarded so your Meta, Google Ads and TikTok reporting can credit the correct campaign for the sale. They are only ever recorded for a visitor who has granted statistics consent.
 
 **Data sent to Aopy when a customer starts checkout:** order ID, order total, currency, line items as above, and the billing email address, so that abandoned-checkout automations can reach customers who did not complete payment.
+
+**Data sent to Aopy when the status of an order Aopy already received changes** (only when Aopy reads your store through this plugin): order ID, the new status (for example cancelled, failed, refunded or completed), when it changed, the order's paid and completed dates, and a one-way fingerprint (SHA-256) of the order key. The order key itself is never sent. This is what keeps a cancelled or failed order out of your sales in Aopy.
 
 **Data sent to Aopy when an order is refunded:** order ID, refund ID, currency, the amount refunded, the order's remaining value, and the billing email address. This is what lets Aopy tell Google Ads and Google Analytics that a sale was returned, so your advertising reports stop counting revenue you gave back.
 
@@ -105,6 +107,13 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
 == Changelog ==
+
+= 1.12.0 =
+* Fixed: on stores whose firewall blocks Aopy, a cancelled, failed or refunded order now leaves your sales in Aopy. Before, Aopy kept counting it as a sale.
+* Fixed: an order cancelled in the few seconds before the plugin sent it to Aopy is now reported as cancelled right after it.
+* Added: after you install this update, orders cancelled, failed or refunded in the last 90 days are sent to Aopy once, 50 a minute in the background. Nothing to press.
+* Improved: a status change Aopy refuses now shows on the settings screen and goes again with "Resend rejected orders".
+* Fixed: the /wp-json/aopy/v1/id endpoint tells page caches, LiteSpeed and CDNs never to store its answer, and no longer echoes a visitor's cookie without consent, so a cache cannot hand one shopper's id to another.
 
 = 1.11.0 =
 * Fixed: when Aopy is briefly unreachable, the plugin now keeps your orders, refunds, newsletter sign-ups and shoppers' cookie choices and sends them again automatically, for up to about 31 hours (a cookie withdrawal for up to 30 days). Before, an error page shown instead of Aopy could mark orders as rejected and drop the rest.

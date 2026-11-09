@@ -35,7 +35,9 @@ class Aopy_Heartbeat_Store {
 			'capabilities' => array_merge(
 				class_exists( 'Aopy_Commands' ) ? Aopy_Commands::capabilities() : array(),
 				class_exists( 'Aopy_Catalogue' ) ? Aopy_Catalogue::capabilities() : array(),
-				class_exists( 'Aopy_Reviews_Push' ) ? Aopy_Reviews_Push::capabilities() : array()
+				class_exists( 'Aopy_Reviews_Push' ) ? Aopy_Reviews_Push::capabilities() : array(),
+				// R1-604: a capability, not a top-level key: the heartbeat schema is strict.
+				class_exists( 'Aopy_Identity' ) ? Aopy_Identity::capabilities() : array()
 			),
 		);
 	}

@@ -31,16 +31,28 @@
  *     touches WC()->session to track a withdrawal transition, which this
  *     route has no business paying for on every call);
  *   - no outbound HTTP call.
- * The only I/O is reading $_COOKIE and, at most, one setcookie() call.
+ * The only I/O is reading $_COOKIE, its no-cache headers and, at most, one
+ * setcookie() call.
+ *
+ * NEVER CACHED (R1-604). The answer and its Set-Cookie belong to one browser.
+ * A store cache that ignored the old lone `no-store` served one shopper's
+ * answer to the next, and its Set-Cookie wrote the first shopper's id into the
+ * second one's browser before any script ran. So every cache layer a store
+ * runs gets the signal it reads: DONOTCACHEPAGE and WordPress's no-cache
+ * headers (page-cache plugins), LiteSpeed's action and header, the CDN and
+ * Cloudflare headers, and `Vary: Cookie`. The heartbeat reports
+ * capabilities() so Aopy turns the tracker's call on only for a plugin that
+ * sends them.
  *
  * CONSENT: no cookie is minted OR refreshed without a statistics grant --
  * the gate is Aopy_Consent::is_identity_seed_allowed(). This route is the
  * plugin's only path that hands the browser an id (R3-6: the inline loader
  * never prints one, because it is cacheable HTML).
- * Without a grant this route relays whatever `_cdm_aid` the request already
- * carried (read-only -- no Set-Cookie leaves), or null. It never plants a
- * new identifier pre-consent and never re-arms an existing one for a visitor
- * who has not granted.
+ * Without a grant this route answers no id at all (R1-604: relaying the
+ * request's own cookie bought nothing, and from a cache it was another
+ * shopper's id) and sends no Set-Cookie. It never plants a new identifier
+ * pre-consent and never re-arms an existing one for a visitor who has not
+ * granted.
  *
  * resolve() below is the whole decision, kept pure and separate from
  * set_cookie() (the one side effect) on purpose: PHP's CLI SAPI latches
@@ -66,8 +78,40 @@ class Aopy_Identity {
 	/** Same generous, never-real shape cap as Aopy_Attribution::COOKIE_AID_MAX_LENGTH. */
 	const MAX_LENGTH = 128;
 
+	/**
+	 * R1-604: the headers every answer carries, one per cache layer. The REST
+	 * server appends its own `Vary: Origin` after these are sent.
+	 */
+	const NO_CACHE_HEADERS = array(
+		'Cache-Control'                => 'private, no-store, max-age=0',
+		'CDN-Cache-Control'            => 'no-store',
+		'Cloudflare-CDN-Cache-Control' => 'no-store',
+		'X-LiteSpeed-Cache-Control'    => 'no-cache',
+		// nginx fastcgi_cache: its common recipe ignores Cache-Control and Set-Cookie, but honours this.
+		'X-Accel-Expires'              => '0',
+		'Vary'                         => 'Cookie',
+	);
+
+	/**
+	 * Test seam: null asks headers_sent(); a bool stands in for it, because the
+	 * CLI test run has printed output, so its headers are always sent.
+	 *
+	 * @var bool|null
+	 */
+	public static $headers_sent_override = null;
+
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_routes' ) );
+	}
+
+	/**
+	 * R1-604: the heartbeat's store block carries this, so Aopy knows the route
+	 * sends NO_CACHE_HEADERS and may turn the tracker's call on for this store.
+	 *
+	 * @return string[]
+	 */
+	public static function capabilities() {
+		return array( 'identity_route_v2' );
 	}
 
 	public static function register_routes() {
@@ -90,16 +134,27 @@ class Aopy_Identity {
 	 * @return WP_REST_Response
 	 */
 	public static function handle( $request ) {
-		$decision = self::resolve( self::existing_cookie(), Aopy_Consent::is_identity_seed_allowed() );
+		// Before any output: a page-cache plugin decides at shutdown.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the shared constant cache plugins read.
+		}
+		// Always defined in WordPress; the plugin's CLI test doubles define it late.
+		if ( function_exists( 'nocache_headers' ) ) {
+			nocache_headers();
+		}
+		do_action( 'litespeed_control_set_nocache', 'aopy identity route' );
+
+		$headers_sent = null !== self::$headers_sent_override ? self::$headers_sent_override : headers_sent();
+		$decision     = self::resolve( self::existing_cookie(), Aopy_Consent::is_identity_seed_allowed(), ! $headers_sent );
 
 		if ( $decision['write'] ) {
 			self::set_cookie( $decision['aid'] );
 		}
 
 		$response = rest_ensure_response( array( 'aid' => $decision['aid'] ) );
-		// Never let a page cache, CDN or reverse proxy reuse one visitor's
-		// answer for the next: this route is per-visitor by definition.
-		$response->header( 'Cache-Control', 'no-store' );
+		foreach ( self::NO_CACHE_HEADERS as $name => $value ) {
+			$response->header( $name, $value );
+		}
 		return $response;
 	}
 
@@ -110,19 +165,34 @@ class Aopy_Identity {
 	 * @param string|null $existing A validated `_cdm_aid` already on the
 	 *                              request, or null.
 	 * @param bool        $consent  Aopy_Consent::is_identity_seed_allowed().
+	 * @param bool        $can_send Whether headers can still go out (false:
+	 *                              output started earlier).
 	 * @return array{aid: string|null, write: bool} `write` means "mint or
-	 *              refresh the cookie"; `aid` is always what the JSON body
-	 *              reports, so a denied visitor is never told a mint
-	 *              happened.
+	 *              refresh the cookie"; `aid` is what the JSON body reports:
+	 *              exactly the id this response's Set-Cookie writes, else
+	 *              null (R1-604). The tracker's R3-23 repair reads it: when
+	 *              the refresh wrote back an id the server had moved that
+	 *              browser off, the tracker writes its replacement again.
 	 */
-	public static function resolve( $existing, $consent ) {
-		if ( ! $consent ) {
-			// Relay only. A grant seen earlier this session may since have
-			// been withdrawn; refreshing the cookie here would re-arm an
-			// identity the shopper no longer allows -- nothing NEW is
-			// planted or extended without a live grant.
+	public static function resolve( $existing, $consent, $can_send = true ) {
+		if ( ! $can_send ) {
+			// R1-604: neither the no-cache headers nor the Set-Cookie can leave,
+			// so an id in this body would reach a cache with no headers telling
+			// it not to store it. None is named and nothing is minted.
 			return array(
-				'aid'   => $existing,
+				'aid'   => null,
+				'write' => false,
+			);
+		}
+		if ( ! $consent ) {
+			// No id and no write. A grant seen earlier this session may since
+			// have been withdrawn; refreshing the cookie here would re-arm an
+			// identity the shopper no longer allows -- nothing NEW is
+			// planted or extended without a live grant. The request's own
+			// cookie is not echoed either (R1-604): nothing was written, so
+			// the tracker has nothing to learn from it.
+			return array(
+				'aid'   => null,
 				'write' => false,
 			);
 		}

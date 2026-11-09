@@ -61,6 +61,9 @@ if ( function_exists( 'as_unschedule_all_actions' ) ) {
 	// Opt-in retry chain and the one-shot outage re-send (class-cdm-retry.php, 1.11.0).
 	as_unschedule_all_actions( 'aopy_retry_optin_send' );
 	as_unschedule_all_actions( 'aopy_requeue_outage_rejects' );
+	// Order status posts and their one-time heal pass (class-cdm-status-tracker.php, 1.12.0).
+	as_unschedule_all_actions( 'aopy_status_send' );
+	as_unschedule_all_actions( 'aopy_status_heal' );
 	// Coupon-command poll chain and verdict retries (class-cdm-commands.php, 1.9.0).
 	as_unschedule_all_actions( 'aopy_command_poll' );
 	as_unschedule_all_actions( 'aopy_command_result' );
@@ -152,6 +155,11 @@ $aopy_options = array(
 	'aopy_rev_last_full',
 	'aopy_rev_version',
 	'aopy_rev_next_at',
+	// Status heal pass: done flag, the order ids left, the waits for Aopy's
+	// answer (class-cdm-status-tracker.php, 1.12.0).
+	'aopy_status_heal_done',
+	'aopy_status_heal_ids',
+	'aopy_status_heal_waits',
 	// Web-push service-worker rewrite rule version (class-cdm-push-sw.php).
 	'aopy_push_sw_rules_version',
 );

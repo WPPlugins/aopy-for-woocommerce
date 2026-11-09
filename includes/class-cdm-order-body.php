@@ -84,6 +84,13 @@ class Aopy_Order_Body {
 			$body['aid'] = $order_aid;
 		}
 
+		// 1.12.0 (R1-612): lets Aopy match this order to the browser's own record of
+		// it. Only the sha256; the key itself opens the order's page and stays here.
+		$order_key_sha256 = Aopy_Status_Tracker::order_key_sha256( $order );
+		if ( null !== $order_key_sha256 ) {
+			$body['orderKeySha256'] = $order_key_sha256;
+		}
+
 		$optional = array(
 			'customerPhone'     => $order->get_billing_phone(),
 			'customerFirstName' => $order->get_billing_first_name(),

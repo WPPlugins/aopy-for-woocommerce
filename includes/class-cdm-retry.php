@@ -230,6 +230,32 @@ class Aopy_Retry {
 	}
 
 	/**
+	 * Queues the next attempt for a status post (1.12.0, R1-612), on the
+	 * tracker's own hook, carrying the transition time frozen at the hook so
+	 * every attempt sends the same one.
+	 *
+	 * @param int                 $order_id
+	 * @param string              $status
+	 * @param int                 $ms      Transition time, in ms.
+	 * @param int                 $attempt Attempt that just failed (0 = the original send).
+	 * @param array|WP_Error|null $result
+	 */
+	public static function schedule_status_retry( $order_id, $status, $ms, $attempt, $result = null ) {
+		$state = self::enqueue(
+			Aopy_Status_Tracker::SEND_HOOK,
+			array( (int) $order_id, (string) $status, (int) $ms, (int) $attempt + 1 ),
+			(int) $attempt,
+			Aopy_Status_Tracker::PATH,
+			sprintf( 'order %d status %s', (int) $order_id, (string) $status ),
+			$result
+		);
+		$order = 'exhausted' === $state ? wc_get_order( (int) $order_id ) : null;
+		if ( $order instanceof WC_Order ) {
+			Aopy_Status_Tracker::mark_rejected( $order, (string) $status, (int) $ms, self::exhausted_detail( $attempt, $result ) );
+		}
+	}
+
+	/**
 	 * The stored reason when the ladder ran out. Keeps the last answer's own
 	 * `HTTP <code>:` text, which the settings screen shows as the reason.
 	 *
@@ -335,7 +361,7 @@ class Aopy_Retry {
 	 * goes back on its retry chain.
 	 *
 	 * @param int $limit Orders read per list.
-	 * @return array { orders: int, refunds: int, optins: int } re-queued.
+	 * @return array { orders: int, refunds: int, optins: int, statuses: int } re-queued.
 	 */
 	public static function resend_all_rejected( $limit = 200 ) {
 		$walk = array();
@@ -348,10 +374,15 @@ class Aopy_Retry {
 		foreach ( $walk as $order ) {
 			$refunds += Aopy_Refund_Tracker::resend_rejected_for_order( $order );
 		}
+		$statuses = 0;
+		foreach ( Aopy_Status_Tracker::rejected_status_orders( $limit ) as $order ) {
+			$statuses += Aopy_Status_Tracker::resend_rejected_for_order( $order );
+		}
 		return array(
-			'orders'  => Aopy_Order_Tracker::resend_rejected( $limit ),
-			'refunds' => $refunds,
-			'optins'  => Aopy_Optin::resend_rejected( $limit ),
+			'orders'   => Aopy_Order_Tracker::resend_rejected( $limit ),
+			'refunds'  => $refunds,
+			'optins'   => Aopy_Optin::resend_rejected( $limit ),
+			'statuses' => $statuses,
 		);
 	}
 
@@ -365,6 +396,8 @@ class Aopy_Retry {
 		if ( ! function_exists( 'as_enqueue_async_action' ) || ! function_exists( 'as_has_scheduled_action' ) ) {
 			return;
 		}
+		// R1-612: statuses that changed before 1.12.0 are reported once.
+		Aopy_Status_Tracker::schedule_heal();
 		if ( as_has_scheduled_action( self::REQUEUE_HOOK, array(), self::GROUP ) ) {
 			return;
 		}

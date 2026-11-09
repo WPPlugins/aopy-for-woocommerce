@@ -362,6 +362,16 @@ class Aopy_Order_Tracker {
 		$order->delete_meta_data( self::REJECTED_AT_META_KEY );
 		$order->save();
 
+		// R1-612: a cancel between the queued confirm and this send fired its
+		// status hook while the order was not yet tracked, so the status
+		// tracker skipped it and Aopy just stored a paid order that is not.
+		// Read again: a cancel can also land while the confirm request is in flight.
+		$fresh  = wc_get_order( $order->get_id() );
+		$status = (string) ( $fresh instanceof WC_Order ? $fresh : $order )->get_status();
+		if ( '' !== $status && ! in_array( $status, Aopy_Status_Tracker::CONFIRM_STATUSES, true ) ) {
+			Aopy_Status_Tracker::queue( $order, $status, Aopy_Status_Tracker::now_ms() );
+		}
+
 		// The marketing opt-in, if the shopper ticked it. Sent only after the
 		// order is PAID and only after the conversion landed: a checkbox on an
 		// abandoned or declined checkout is not a subscriber, and a marketing

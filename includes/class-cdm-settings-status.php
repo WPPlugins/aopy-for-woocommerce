@@ -170,6 +170,17 @@ class Aopy_Settings_Status {
 					)
 					: __( 'None', 'aopy-for-woocommerce' )
 			);
+			$rejected_statuses = Aopy_Status_Tracker::rejected_status_orders( 200 );
+			self::status_row(
+				__( 'Order status changes Aopy rejected', 'aopy-for-woocommerce' ),
+				count( $rejected_statuses ) > 0
+					? sprintf(
+						/* translators: %d: number of orders */
+						__( '%d waiting for a resend', 'aopy-for-woocommerce' ),
+						count( $rejected_statuses )
+					)
+					: __( 'None', 'aopy-for-woocommerce' )
+			);
 			// Review S1: a checkout opt-in Aopy did not record (its final answer,
 			// or the retry ladder running out) is resent by the same button.
 			$rejected_optins = Aopy_Optin::rejected_optin_orders( 200 );
@@ -261,13 +272,25 @@ class Aopy_Settings_Status {
 						)
 					)
 				);
+				if ( ! empty( $resend_result['statuses'] ) ) {
+					printf(
+						'<p>%s</p>',
+						esc_html(
+							sprintf(
+								/* translators: %d: order status changes re-queued */
+								__( 'Re-queued %d order status change(s).', 'aopy-for-woocommerce' ),
+								(int) $resend_result['statuses']
+							)
+						)
+					);
+				}
 			}
 			submit_button(
 				__( 'Resend rejected orders', 'aopy-for-woocommerce' ),
 				'secondary',
 				'submit',
 				false,
-				( $configured && count( $rejected ) + count( $rejected_refunds ) + count( $rejected_optins ) > 0 ) ? array() : array( 'disabled' => 'disabled' )
+				( $configured && count( $rejected ) + count( $rejected_refunds ) + count( $rejected_statuses ) + count( $rejected_optins ) > 0 ) ? array() : array( 'disabled' => 'disabled' )
 			);
 			?>
 			<p class="description">

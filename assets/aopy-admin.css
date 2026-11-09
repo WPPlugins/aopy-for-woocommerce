@@ -1,0 +1,124 @@
+/* Settings > Aopy. Loaded on that screen only. System fonts, no external files. Logical properties keep it right-to-left safe. */
+.aopy-wrap{
+	--ao-ink:#25252b;--ao-secondary:#62636c;--ao-muted:#66666f;--ao-paper:#f8f8fa;--ao-line:#ededf0;--ao-ring:rgba(17,17,26,.1);
+	--ao-accent:#6c4ad8;--ao-accent-hover:#5c3fbe;--ao-positive:#497667;--ao-negative:#b45c65;
+	--ao-live:#10b981;--ao-idle:#d4d4d8;
+	--ao-shadow:0 0 2px rgba(17,17,26,.03),0 4px 14px -4px rgba(17,17,26,.07);
+	margin:0;padding-block:24px 8px;padding-inline:22px 20px;color:var(--ao-ink);font-size:15px;line-height:23px;
+	display:flex;flex-direction:column;gap:24px;
+}
+.aopy-wrap *,.aopy-wrap *::before,.aopy-wrap *::after{box-sizing:border-box}
+.aopy-wrap h1,.aopy-wrap h2,.aopy-wrap p,.aopy-wrap dl,.aopy-wrap dd{margin:0;padding:0}
+.aopy-wrap .wp-header-end{display:none}
+.aopy-wrap :focus{outline:none;box-shadow:none}
+.aopy-wrap :focus-visible{outline:2px solid var(--ao-accent);outline-offset:2px}
+.aopy-detail{font-size:14px;line-height:21px;color:var(--ao-muted)}
+.aopy-measure{max-width:70ch}
+
+.aopy-head{display:flex;align-items:center;gap:14px}
+.aopy-logo{width:48px;height:48px;border-radius:11px;display:block;flex:none}
+.aopy-wrap h1.aopy-title{font-size:30px;line-height:39px;font-weight:700;letter-spacing:-.5px;color:var(--ao-ink)}
+
+.aopy-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border:1px solid var(--ao-ring);border-radius:6px;background:var(--ao-paper);color:var(--ao-ink);font-family:inherit;font-size:15px;line-height:23px;font-weight:500;box-shadow:var(--ao-shadow);cursor:pointer;text-decoration:none;white-space:nowrap}
+.aopy-btn:hover:not(:disabled){background:#fff;color:var(--ao-ink)}
+.aopy-btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.aopy-btn-primary,.aopy-btn-primary:hover:not(:disabled){color:#fff}
+.aopy-btn-primary{background:var(--ao-accent);border-color:transparent;box-shadow:none}
+.aopy-btn-primary:hover:not(:disabled){background:var(--ao-accent-hover)}
+.aopy-btn-small{min-height:28px;padding:2px 10px;font-size:14px;line-height:21px;background:transparent;box-shadow:none;border-color:rgba(180,92,101,.28)}
+.aopy-btn-small:hover:not(:disabled){background:rgba(180,92,101,.12)}
+
+.aopy-i{display:inline-flex;width:18px;height:18px;padding:0;border:0;background:none;color:var(--ao-muted);cursor:help;vertical-align:-3px;flex:none}
+.aopy-i svg{width:16px;height:16px;margin:1px}
+.aopy-with-i{display:inline-flex;align-items:center;gap:6px}
+/* The hint opens under the line of its (i), never over it. It grows from the start of that line, or from its end when the (i) sits at the end of a row, so it stays on screen. */
+.aopy-with-i,.aopy-fact-l{position:relative}
+.aopy-tip{display:none;position:absolute;z-index:10;inset-block-start:calc(100% + 6px);inset-inline-start:0;width:max-content;max-width:min(420px,calc(100vw - 48px));padding:8px 12px;border-radius:8px;background:var(--ao-ink);color:#fff;font-size:13px;line-height:19px;font-weight:400;text-align:start;overflow-wrap:anywhere;white-space:normal}
+.aopy-actions .aopy-tip,.aopy-sec-head .aopy-tip,.aopy-facts > div:last-child .aopy-tip{inset-inline-start:auto;inset-inline-end:0}
+.aopy-i:hover + .aopy-tip,.aopy-i:focus + .aopy-tip{display:block}
+.aopy-card:hover,.aopy-card:focus-within,.aopy-head:hover,.aopy-head:focus-within{position:relative;z-index:4}
+.aopy-sec-head{position:relative;z-index:3}
+.aopy-inline-form{display:inline-flex;margin:0}
+
+.aopy-card{background:var(--ao-paper);border:1px solid var(--ao-ring);border-radius:12px;box-shadow:var(--ao-shadow);padding:24px;container-type:inline-size}
+.aopy-sec{display:flex;flex-direction:column;gap:12px;min-width:0}
+.aopy-sec-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 16px;min-height:47px}
+.aopy-wrap h2.aopy-h2{font-size:18px;line-height:26px;font-weight:700;color:var(--ao-ink)}
+.aopy-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
+.aopy-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.aopy-title-line{display:flex;align-items:center;gap:10px}
+.aopy-dot{width:10px;height:10px;border-radius:50%;flex:none}
+.aopy-dot-live{background:var(--ao-live);box-shadow:0 0 0 1px rgba(16,185,129,.6),0 0 6px 1px rgba(16,185,129,.65),0 0 12px 3px rgba(16,185,129,.28)}
+.aopy-dot-warn{background:var(--ao-negative)}
+.aopy-dot-off{background:var(--ao-idle)}
+.aopy-card-line{margin-top:4px;padding-inline-start:20px}
+.aopy-grow{min-width:0;flex:1 1 240px}
+
+.aopy-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px 24px}
+.aopy-card-head + .aopy-facts{margin-top:16px;padding-top:16px;border-top:1px solid var(--ao-line)}
+.aopy-fact-l{font-size:14px;line-height:21px;color:var(--ao-muted);display:flex;align-items:center;gap:4px}
+.aopy-fact-v{margin:0;font-size:15px;line-height:23px;font-weight:500;color:var(--ao-ink)}
+.aopy-act{color:var(--ao-negative);font-weight:600}
+
+.aopy-notice{display:grid;grid-template-columns:16px fit-content(45%) minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:6px 12px;border:1px solid rgba(180,92,101,.28);border-radius:10px;background:rgba(180,92,101,.07);font-size:14px;line-height:21px}
+.aopy-notice svg{width:15px;height:15px;color:var(--ao-negative);display:block}
+.aopy-notice b{font-weight:600;color:var(--ao-ink);min-width:0}
+.aopy-notice span{color:var(--ao-muted);min-width:0}
+.aopy-notice-good{border-color:rgba(73,118,103,.3);background:rgba(73,118,103,.08)}
+.aopy-notice-good svg{color:var(--ao-positive)}
+.aopy-notice-info{border-color:var(--ao-ring);background:var(--ao-paper)}
+.aopy-notice-info svg{color:var(--ao-muted)}
+.aopy-notice-action{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+
+.aopy-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:stretch}
+.aopy-two .aopy-sec .aopy-card{flex:1}
+.aopy-rows{display:flex;flex-direction:column}
+.aopy-rows .aopy-row{flex:1 0 auto}
+.aopy-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;min-height:44px;padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--ao-line)}
+.aopy-row:last-child{padding-bottom:0;margin-bottom:0;border-bottom:0}
+.aopy-row-t{font-weight:500;color:var(--ao-ink);display:flex;align-items:center;gap:6px}
+.aopy-row-v{font-weight:500;color:var(--ao-ink);white-space:nowrap}
+.aopy-grey{color:var(--ao-secondary);font-weight:400}
+
+.aopy-wrap .aopy-switch{appearance:none;-webkit-appearance:none;margin:0;width:36px;height:20px;min-width:36px;border:0;border-radius:10px;background:#d9d9de;position:relative;cursor:pointer;flex:none;box-shadow:none;transition:background .2s ease}
+.aopy-wrap .aopy-switch::before{content:"";position:absolute;inset-block-start:2px;inset-inline-start:2px;width:16px;height:16px;margin:0;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(17,17,26,.2);transition:transform .2s ease}
+.aopy-wrap .aopy-switch:checked{background:var(--ao-accent)}
+/* WordPress paints a checkmark into input[type=checkbox]:checked::before (0,2,2) and resizes it below 782px; input.aopy-switch outranks it. */
+.aopy-wrap input.aopy-switch:checked::before{content:"";width:16px;height:16px;margin:0;float:none;transform:translateX(16px)}
+.rtl .aopy-wrap input.aopy-switch:checked::before{transform:translateX(-16px)}
+.aopy-wrap input.aopy-switch:focus{box-shadow:none;outline:none}
+.aopy-wrap input.aopy-switch:focus-visible{outline:2px solid var(--ao-accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.aopy-wrap .aopy-switch,.aopy-wrap .aopy-switch::before{transition:none}}
+
+.aopy-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.aopy-field label{font-weight:500;color:var(--ao-ink)}
+.aopy-wrap .aopy-input{height:40px;width:100%;max-width:560px;min-height:40px;padding:0 12px;border:1px solid var(--ao-ring);border-radius:8px;background:#fff;color:var(--ao-ink);font-family:inherit;font-size:15px;line-height:23px;font-weight:400;box-shadow:none}
+.aopy-wrap .aopy-input::placeholder{color:var(--ao-muted);opacity:1}
+.aopy-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@container (min-width:900px){.aopy-cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 48px}}
+.aopy-optin-switch .aopy-row-t{margin-bottom:4px}
+.aopy-spread{justify-content:space-between;gap:24px}
+
+details.aopy-card{padding:0}
+.aopy-wrap summary{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:16px 24px;cursor:pointer;user-select:none}
+.aopy-wrap summary::-webkit-details-marker{display:none}
+.aopy-chev{width:16px;height:16px;color:var(--ao-muted);flex:none;transition:transform .2s ease}
+details[open] .aopy-chev{transform:rotate(90deg)}
+.rtl .aopy-chev{transform:scaleX(-1)}
+.rtl details[open] .aopy-chev{transform:scaleX(-1) rotate(90deg)}
+.aopy-adv-body{padding:16px 24px 24px;border-top:1px solid var(--ao-line)}
+.aopy-settings-form{display:flex;flex-direction:column;gap:24px}
+.aopy-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
+
+@media (max-width:1100px){.aopy-two{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:782px){
+	.aopy-wrap{padding-inline:12px}
+	.aopy-card{padding:16px}
+	.aopy-notice{grid-template-columns:16px minmax(0,1fr)}
+	.aopy-notice span,.aopy-notice-action{grid-column:2}
+	.aopy-notice-action{justify-content:flex-start}
+	.aopy-wrap summary{padding:16px}
+	.aopy-adv-body{padding:16px}
+	.aopy-row-v{white-space:normal}
+	.aopy-wrap h1.aopy-title{font-size:24px;line-height:31px}
+}

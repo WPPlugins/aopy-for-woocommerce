@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.12.0
+Stable tag: 1.13.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -106,7 +106,19 @@ Yes. This plugin is an interface to Aopy (aopy.com) and does nothing without an 
 
 Uninstalling deletes the plugin's own settings from your WordPress database, including your stored REST key. It does not touch your orders, products, or customers, and it does not delete anything already sent to Aopy -- to remove that, use your Aopy account.
 
+== Screenshots ==
+
+1. Settings > Aopy on a connected store: when the last send worked, when Aopy last heard from the store, and nothing waiting to be sent again.
+2. Before connecting: one button opens Aopy, you approve the store, and the key arrives on its own. Nothing is sent until then.
+3. When Aopy rejects orders: the reason in plain words, how many items wait, and the button that sends them again.
+
 == Changelog ==
+
+= 1.13.0 =
+* New: Settings > Aopy is rebuilt around your store's status. It says in plain words whether the connection works, when the last send worked, when Aopy last heard from the store, and how many items wait to be sent again.
+* New: when something is wrong, the reason is written in plain words and the button that fixes it sits next to it. Before connecting, one button opens Aopy and the key arrives on its own.
+* New: a "Notify me when back in stock" button on sold-out products. It stays hidden until you turn the Back in Stock alert on in Aopy. Shoppers leave their email and get a message when the product is available again.
+* Added: the Aopy screen and the new button are also translated into Romanian.
 
 = 1.12.0 =
 * Fixed: on stores whose firewall blocks Aopy, a cancelled, failed or refunded order now leaves your sales in Aopy. Before, Aopy kept counting it as a sale.

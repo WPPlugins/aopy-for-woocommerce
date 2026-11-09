@@ -57,6 +57,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Aopy_Connect {
 
+	/** Per-user transient set by the redirect back to the settings screen; the screen shows a result only while it exists. */
+	const RESULT_TRANSIENT_PREFIX = 'aopy_connect_result_';
+
 	/** Holds { nonce, created_at } for the one pending connect request. */
 	const OPTION_STATE = 'aopy_connect_state';
 
@@ -281,6 +284,8 @@ class Aopy_Connect {
 	 * @param string $reason claim_failed|expired|network, or '' on success.
 	 */
 	private static function redirect_with_result( $connected, $reason ) {
+		// The settings screen shows a connect result only when this is set, so a typed link shows nothing.
+		set_transient( self::RESULT_TRANSIENT_PREFIX . get_current_user_id(), array( 'connected' => $connected ), MINUTE_IN_SECONDS );
 		$args = array( 'aopy_connected' => $connected ? '1' : '0' );
 		if ( '' !== $reason ) {
 			$args['aopy_reason'] = $reason;

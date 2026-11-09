@@ -131,6 +131,7 @@ $aopy_options = array(
 	'aopy_connect_refused',
 	'aopy_data_path',
 	'aopy_price_drop_active',
+	'aopy_back_in_stock_active',
 	'aopy_store_block_off_until',
 	// Coupon commands: poll backoff, recent verdicts, run lock (class-cdm-commands.php).
 	'aopy_cmd_backoff',

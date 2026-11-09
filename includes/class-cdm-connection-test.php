@@ -81,6 +81,18 @@ class Aopy_Connection_Test {
 				'ok'      => false,
 				'status'  => $status,
 				'message' => '' !== $message ? $message : __( 'Aopy rejected the test event.', 'aopy-for-woocommerce' ),
+				'code'    => Aopy_Send_Result::error_code( $result ),
+			);
+		}
+
+		// A 2xx that is not Aopy's JSON answer (a proxy's page, or an error body) proves nothing.
+		// The real route answers {"success":true,"received":n,"stored":n,...} and never an `error` field.
+		if ( ! is_array( $parsed ) || isset( $parsed['error'] ) ) {
+			return array(
+				'ok'      => false,
+				'status'  => 0,
+				'message' => 'Unexpected answer from Aopy.',
+				'code'    => '',
 			);
 		}
 

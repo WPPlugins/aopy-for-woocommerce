@@ -69,24 +69,18 @@ class Aopy_Settings {
 	}
 
 	/**
-	 * The settings screen's few layout rules, on our own page only. A src-less
-	 * handle is WordPress' way to print inline CSS; a `style=` attribute in the
-	 * markup is what the directory rejects.
+	 * The settings screen's stylesheet: a local file, on our own page only.
+	 * Right-to-left is handled inside it with logical properties.
 	 */
 	public static function enqueue_admin_style( $hook ) {
 		if ( 'settings_page_' . self::PAGE_SLUG !== $hook ) {
 			return;
 		}
-		wp_register_style( self::STYLE_HANDLE, false, array(), AOPY_WOOCOMMERCE_VERSION );
-		wp_enqueue_style( self::STYLE_HANDLE );
-		wp_add_inline_style(
+		wp_enqueue_style(
 			self::STYLE_HANDLE,
-			'.aopy-table{max-width:900px}' .
-			'.aopy-form{margin:1em 0 2em}' .
-			'.aopy-form-tight{margin:0 0 2em}' .
-			'.aopy-row-label{width:30%}' .
-			'.aopy-manual-key{margin:1.5em 0}' .
-			'.aopy-manual-key summary{cursor:pointer}'
+			plugins_url( 'assets/aopy-admin.css', AOPY_WOOCOMMERCE_PLUGIN_FILE ),
+			array(),
+			AOPY_WOOCOMMERCE_VERSION
 		);
 	}
 
@@ -305,110 +299,27 @@ class Aopy_Settings {
 		if ( $test_result ) {
 			delete_transient( $test_key );
 		}
+		$waiting     = Aopy_Settings_Status::waiting();
+		$connect_url = Aopy_Connect::connect_url();
 		?>
-		<div class="wrap">
-			<h1><?php esc_html_e( 'Aopy for WooCommerce', 'aopy-for-woocommerce' ); ?></h1>
-			<p>
-				<?php esc_html_e( 'Sends order, cart and refund events to your Aopy account directly from your server -- no browser JavaScript required, and nothing an ad blocker can stop.', 'aopy-for-woocommerce' ); ?>
-			</p>
+		<div class="wrap aopy-wrap">
+			<header class="aopy-head">
+				<img class="aopy-logo" src="<?php echo esc_url( plugins_url( 'assets/aopy-icon.png', AOPY_WOOCOMMERCE_PLUGIN_FILE ) ); ?>" alt="" width="48" height="48" />
+				<div>
+					<h1 class="aopy-title"><?php esc_html_e( 'Aopy for WooCommerce', 'aopy-for-woocommerce' ); ?></h1>
+					<p class="aopy-detail aopy-with-i">
+						<?php esc_html_e( 'Sends orders, carts and refunds to Aopy from your server.', 'aopy-for-woocommerce' ); ?>
+						<?php Aopy_Settings_Parts::info( __( 'About this plugin', 'aopy-for-woocommerce' ), __( 'Sends order, cart and refund events to your Aopy account directly from your server. No browser JavaScript required, and nothing an ad blocker can stop.', 'aopy-for-woocommerce' ) ); ?>
+					</p>
+				</div>
+			</header>
+			<hr class="wp-header-end" />
 
-			<p>
-				<a href="<?php echo esc_url( Aopy_Connect::connect_url() ); ?>" class="button button-primary">
-					<?php echo esc_html( $configured ? __( 'Reconnect to Aopy', 'aopy-for-woocommerce' ) : __( 'Connect to Aopy', 'aopy-for-woocommerce' ) ); ?>
-				</a>
-			</p>
-			<p class="description">
-				<?php esc_html_e( 'We open Aopy, you approve this store, and the key is delivered automatically. Nothing to copy.', 'aopy-for-woocommerce' ); ?>
-			</p>
+			<?php Aopy_Settings_Status::render_notices( $configured, $test_result, $waiting, $connect_url ); ?>
 
-			<?php Aopy_Settings_Status::render_notices( $configured, $test_result ); ?>
+			<?php Aopy_Settings_Status::render_panel( $configured, $waiting, $connect_url ); ?>
 
-			<?php Aopy_Settings_Status::render_panel( $configured ); ?>
-
-			<form method="post" action="options.php">
-				<?php settings_fields( self::OPTION_GROUP ); ?>
-
-				<details class="aopy-manual-key">
-					<summary><?php esc_html_e( 'Advanced: connect manually with a REST key (for developers)', 'aopy-for-woocommerce' ); ?></summary>
-					<table class="form-table" role="presentation">
-						<tr>
-							<th scope="row"><label for="aopy_rest_key"><?php esc_html_e( 'Aopy REST Key', 'aopy-for-woocommerce' ); ?></label></th>
-							<td>
-								<?php
-								/*
-								 * The stored key is NEVER echoed back into the page.
-								 * type="password" only masks it VISUALLY -- the value
-								 * still sits in the rendered HTML, readable from
-								 * view-source or any browser extension with page
-								 * access. Proven on a real WordPress 2026-08-12: the
-								 * previous markup put the live rk_ secret in the DOM.
-								 * Instead we render an empty field plus a masked hint,
-								 * and sanitize_rest_key() treats an empty submit as
-								 * "keep the existing key" so saving other settings
-								 * cannot wipe it.
-								 */
-								$cdm_stored_key = (string) get_option( 'aopy_rest_key', '' );
-								$cdm_key_hint   = '' === $cdm_stored_key
-									? __( 'rk_...', 'aopy-for-woocommerce' )
-									/* translators: %s: last 4 characters of the saved key. */
-									: sprintf( __( 'Saved key ending %s -- leave blank to keep it', 'aopy-for-woocommerce' ), substr( $cdm_stored_key, -4 ) );
-								?>
-								<input type="password" id="aopy_rest_key" name="aopy_rest_key" class="regular-text" value="" autocomplete="off" placeholder="<?php echo esc_attr( $cdm_key_hint ); ?>" />
-								<p class="description"><?php esc_html_e( 'Only needed when this site cannot reach Aopy over HTTPS, or the plugin was installed with no Aopy session open. Find it in your Aopy dashboard under Integrations > WooCommerce, on the same card you downloaded this plugin from.', 'aopy-for-woocommerce' ); ?></p>
-							</td>
-						</tr>
-					</table>
-				</details>
-
-				<table class="form-table" role="presentation">
-					<tr>
-						<th scope="row"><label for="aopy_api_base_url"><?php esc_html_e( 'Aopy API URL', 'aopy-for-woocommerce' ); ?></label></th>
-						<td>
-							<input type="url" id="aopy_api_base_url" name="aopy_api_base_url" class="regular-text" value="<?php echo esc_attr( get_option( 'aopy_api_base_url', Aopy_Api_Client::DEFAULT_BASE_URL ) ); ?>" />
-							<p class="description"><?php esc_html_e( 'Only change this if Aopy support asks you to (e.g. for staging).', 'aopy-for-woocommerce' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Tracking', 'aopy-for-woocommerce' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" name="aopy_tracking_enabled" value="1" <?php checked( get_option( 'aopy_tracking_enabled', true ) ); ?> />
-								<?php esc_html_e( 'Enabled', 'aopy-for-woocommerce' ); ?>
-							</label>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Checkout newsletter opt-in', 'aopy-for-woocommerce' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" name="<?php echo esc_attr( Aopy_Optin::OPTION_ENABLED ); ?>" value="1" <?php checked( Aopy_Optin::is_enabled() ); ?> />
-								<?php esc_html_e( 'Show a marketing opt-in checkbox at checkout', 'aopy-for-woocommerce' ); ?>
-							</label>
-							<p class="description">
-								<?php esc_html_e( 'Appears on both the classic checkout and the Checkout Block, never pre-ticked. Only a shopper who ticks it becomes a mailable contact in Aopy; placing an order alone never does.', 'aopy-for-woocommerce' ); ?>
-							</p>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><label for="<?php echo esc_attr( Aopy_Optin::OPTION_LABEL ); ?>"><?php esc_html_e( 'Opt-in wording', 'aopy-for-woocommerce' ); ?></label></th>
-						<td>
-							<input
-								type="text"
-								id="<?php echo esc_attr( Aopy_Optin::OPTION_LABEL ); ?>"
-								name="<?php echo esc_attr( Aopy_Optin::OPTION_LABEL ); ?>"
-								class="regular-text"
-								maxlength="200"
-								value="<?php echo esc_attr( (string) get_option( Aopy_Optin::OPTION_LABEL, '' ) ); ?>"
-								placeholder="<?php echo esc_attr( Aopy_Optin::label() ); ?>"
-							/>
-							<p class="description">
-								<?php esc_html_e( 'Shown next to the checkbox, in your own words and your shoppers\' language. This sentence is what the consent record refers to, so say plainly what they are agreeing to receive.', 'aopy-for-woocommerce' ); ?>
-							</p>
-						</td>
-					</tr>
-				</table>
-				<?php submit_button(); ?>
-			</form>
+			<?php Aopy_Settings_Form::render(); ?>
 		</div>
 		<?php
 	}

@@ -93,6 +93,9 @@ class Aopy_Heartbeat {
 	/** 1.11.0: '1'/'0' whether Aopy has an active price-drop automation for this store (absent = an older Aopy that does not say). */
 	const OPTION_PRICE_DROP_ACTIVE = 'aopy_price_drop_active';
 
+	/** 1.13.0: '1'/'0' whether Aopy has an active Back in Stock automation for this store (absent = no button). */
+	const OPTION_BACK_IN_STOCK_ACTIVE = 'aopy_back_in_stock_active';
+
 	public static function init() {
 		add_action( self::HOOK, array( __CLASS__, 'send' ) );
 
@@ -306,6 +309,12 @@ class Aopy_Heartbeat {
 		// button. Absent = an older Aopy: the stored value stays untouched.
 		if ( isset( $parsed['price_drop_active'] ) && is_bool( $parsed['price_drop_active'] ) ) {
 			self::store_if_changed( self::OPTION_PRICE_DROP_ACTIVE, $parsed['price_drop_active'] ? '1' : '0' );
+		}
+
+		// 1.13.0: `back_in_stock_active` (a boolean) shows or hides the Back in
+		// Stock button. Absent = an Aopy that does not say: the stored value stays.
+		if ( isset( $parsed['back_in_stock_active'] ) && is_bool( $parsed['back_in_stock_active'] ) ) {
+			self::store_if_changed( self::OPTION_BACK_IN_STOCK_ACTIVE, $parsed['back_in_stock_active'] ? '1' : '0' );
 		}
 
 		// A linked store keeps its command poll alive (a no-op when one is queued).

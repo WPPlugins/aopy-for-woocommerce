@@ -247,6 +247,7 @@ class Aopy_Heartbeat {
 			'wp_version'             => (string) get_bloginfo( 'version' ),
 			'php_version'            => PHP_VERSION,
 			'consent_api_present'    => Aopy_Consent::is_consent_api_present(),
+			'consent_source'         => Aopy_Consent::consent_source(),
 			'site_url'               => home_url(),
 			'hpos'                   => self::hpos_enabled(),
 			'checkout_optin_enabled' => Aopy_Optin::is_enabled(),

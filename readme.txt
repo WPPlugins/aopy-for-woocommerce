@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.13.0
+Stable tag: 1.14.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -88,7 +88,7 @@ Their advertising click identifiers and on-site behaviour are not recorded at al
 
 = I do not have a cookie consent plugin. Does this work? =
 
-Yes, for orders, refunds and the checkout opt-in, and for carts unless your Aopy account uses strict consent (the default), which keeps cart activity only from shoppers who agreed, so the plugin does not send it. Advertising click identifiers and on-site behaviour stay off until you install a plugin that supports the WP Consent API -- Complianz, Cookiebot and CookieYes all do. The settings screen says so plainly rather than letting you believe everything is running.
+Yes, for orders, refunds and the checkout opt-in, and for carts unless your Aopy account uses strict consent (the default), which keeps cart activity only from shoppers who agreed, so the plugin does not send it. Advertising click identifiers and on-site behaviour stay off until you install a consent plugin. Complianz, CookieYes and Cookiebot are read directly; any other consent plugin needs the WP Consent API. The settings screen says so plainly rather than letting you believe everything is running.
 
 = Does the opt-in checkbox come pre-ticked? =
 
@@ -113,6 +113,11 @@ Uninstalling deletes the plugin's own settings from your WordPress database, inc
 3. When Aopy rejects orders: the reason in plain words, how many items wait, and the button that sends them again.
 
 == Changelog ==
+
+= 1.14.0 =
+* New: Complianz, CookieYes and Cookiebot are read directly, even without the WP Consent API plugin. When a shopper accepts or refuses in your cookie banner, Aopy gets that answer.
+* Changed: ad personalization now follows the shopper's marketing choice, the same way your cookie banner sends it to Google.
+* Fixed: with Complianz set to load statistics without asking, Aopy no longer counts that as the shopper's consent. It waits for the shopper's marketing choice.
 
 = 1.13.0 =
 * New: Settings > Aopy is rebuilt around your store's status. It says in plain words whether the connection works, when the last send worked, when Aopy last heard from the store, and how many items wait to be sent again.

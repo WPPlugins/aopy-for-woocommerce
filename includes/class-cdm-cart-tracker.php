@@ -272,11 +272,13 @@ class Aopy_Cart_Tracker {
 	/**
 	 * R1-12: whether Aopy is certain to drop this cart event unread. Its strict
 	 * mode stores only `granted` (src/lib/tracking/consent.ts:515-522) and
-	 * records nothing for `unknown`, and without the WP Consent API this plugin
-	 * can only ever say `unknown`. Queuing it anyway cost the store about 11
-	 * queries and 3 writes per cart action, plus a job and a POST.
+	 * records nothing for `unknown`, and with no consent source this plugin can
+	 * read (Aopy_Consent::consent_source() 'none') it can only ever say
+	 * `unknown`. Queuing it anyway cost the store about 11 queries and 3 writes
+	 * per cart action, plus a job and a POST.
 	 *
-	 * Any doubt sends, as before: the API present (a banner may still grant),
+	 * Any doubt sends, as before: a readable source (the WP Consent API, or
+	 * Complianz, CookieYes or Cookiebot read directly, R1-730: a banner may still grant),
 	 * a `denied` (the server records it), or a mode that is not a strict one
 	 * Aopy confirmed to a linked store in a successful heartbeat within
 	 * MODE_FRESH_SECONDS. A merchant who leaves strict therefore loses cart
@@ -287,7 +289,7 @@ class Aopy_Cart_Tracker {
 	 * @return bool
 	 */
 	private static function server_drops_it( $consent ) {
-		if ( Aopy_Consent::STATE_UNKNOWN !== $consent || Aopy_Consent::is_consent_api_present() ) {
+		if ( Aopy_Consent::STATE_UNKNOWN !== $consent || 'none' !== Aopy_Consent::consent_source() ) {
 			return false;
 		}
 		if ( 'strict' !== Aopy_Heartbeat::consent_mode() || ! Aopy_Heartbeat::is_linked() ) {

@@ -172,7 +172,9 @@ class Aopy_Tracker_Script {
 		// printed for one visitor is adopted by every later reader of that page.
 		// The id reaches the browser only from the no-store /aopy/v1/id route.
 		$lines[] = 'cdm.page();';
-		if ( Aopy_Consent::is_consent_api_present() ) {
+		// Not for Complianz, CookieYes or Cookiebot: the tracker's own adapters read
+		// them, and this API grant would bypass the tracker's drop of a wp grant (R1-743).
+		if ( Aopy_Consent::is_consent_api_present() && ! Aopy_Consent::detected_plugins() ) {
 			$lines[] = self::consent_change_listener();
 		}
 		$lines[] = '}';
@@ -189,22 +191,36 @@ class Aopy_Tracker_Script {
 	 * "accept", and kept buffering for one who withdrew.
 	 *
 	 * Categories map as in Aopy_Consent::purposes(): statistics -> analytics,
-	 * marketing -> advertising, preferences -> personalization. A category the
+	 * marketing -> advertising and personalization (R1-736). A category the
 	 * event did not name is read from the visitor's own stored
-	 * `wp_consent_<category>` choice, NEVER from wp_has_consent(): that
+	 * `wp_consent_<category>` choice (every copy; one deny wins), NEVER from wp_has_consent(): that
 	 * predicate is true for unset categories when no consent type is set or
 	 * under opt-out, which would turn an unanswered purpose into a grant
 	 * (R2-5). Unset = unknown; an analytics answer that is still unknown
 	 * decides nothing, as in the SDK.
+	 *
+	 * R1-743, Complianz (the tracker's cmp/complianz.ts rule): it sets
+	 * statistics=allow through the API on every load under forceEnableStats
+	 * (complianz.js:1135, :1793), so analytics then follows the marketing
+	 * answer; under a consent type that asks nothing (`other`) it allows every
+	 * category with no banner, so the event decides nothing. A grant also needs
+	 * `<prefix>banner-status` = dismissed and no `show` copy; a denial counts alone.
+	 * Its settings are read from window.complianz at event time: this HTML is
+	 * cached, and the consent type can differ per visitor (geo-IP).
 	 *
 	 * @return string
 	 */
 	private static function consent_change_listener() {
 		return 'document.addEventListener("wp_listen_for_consent_change",function(e){'
 			. 'var d=(e&&e.detail)||{};'
-			. 'function c(k){var p=' . wp_json_encode( Aopy_Consent::cookie_prefix() . '_' ) . '+k+"=",a=document.cookie.split("; ");for(var i=0;i<a.length;i++){if(a[i].indexOf(p)===0)return a[i].slice(p.length)}return null}'
-			. 'function v(k){var s=d[k]||c(k);return s==="allow"?"granted":s==="deny"?"denied":"unknown"}'
-			. 'var an=v("statistics");if(an==="unknown")return;'
-			. 'cdm.consent({analytics:an,advertising:v("marketing"),personalization:v("preferences")})});';
+			. 'function c(k){var p=' . wp_json_encode( Aopy_Consent::cookie_prefix() . '_' ) . '+k+"=",a=document.cookie.split("; "),r=null;for(var i=0;i<a.length;i++){if(a[i].indexOf(p)===0){var s=a[i].slice(p.length);if(s==="deny")return s;if(s==="allow")r=s}}return r}'
+			. 'var z=window.complianz;'
+			. 'if(z&&!/^opt(in|out)$/.test(String(z.consenttype)))return;'
+			. 'function b(){var n=String(z.prefix||"cmplz_")+"banner-status=",a=document.cookie.split("; "),y=0;for(var i=0;i<a.length;i++){if(a[i].indexOf(n)===0){var s=a[i].slice(n.length);if(s==="show")return 0;if(s==="dismissed")y=1}}return y}'
+			. 'var ok=!z||b();'
+			. 'function v(k){var s=d[k]||c(k);return s==="allow"?(ok?"granted":"unknown"):s==="deny"?"denied":"unknown"}'
+			. 'var an=v(z&&/^(1|true)$/.test(String(z.forceEnableStats))?"marketing":"statistics");if(an==="unknown")return;'
+			. 'var ad=v("marketing");'
+			. 'cdm.consent({analytics:an,advertising:ad,personalization:ad})});';
 	}
 }

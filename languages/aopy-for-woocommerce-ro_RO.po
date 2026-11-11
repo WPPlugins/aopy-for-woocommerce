@@ -1,7 +1,7 @@
 # Romanian (Romania) translation of Aopy for WooCommerce.
 msgid ""
 msgstr ""
-"Project-Id-Version: Aopy for WooCommerce 1.13.0\n"
+"Project-Id-Version: Aopy for WooCommerce 1.14.0\n"
 "Language: ro_RO\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -213,8 +213,12 @@ msgstr "Urmărește comenzile, coșurile și rambursările"
 msgid "Consent plugin"
 msgstr "Plugin de consimțământ"
 
-msgid "Orders, refunds and carts are still tracked: an order is a contract, not a cookie. Ad click identifiers and on-site behaviour wait until you install a plugin that supports the WP Consent API: Complianz, Cookiebot or CookieYes."
-msgstr "Comenzile, rambursările și coșurile se urmăresc în continuare: o comandă este un contract, nu un cookie. Identificatorii click-urilor din reclame și comportamentul din site așteaptă până instalezi un plugin compatibil cu WP Consent API: Complianz, Cookiebot sau CookieYes."
+msgid "Orders, refunds and carts are still tracked: an order is a contract, not a cookie. Ad click identifiers and on-site behaviour wait until you install a consent plugin. Complianz, CookieYes and Cookiebot are read directly; any other needs the WP Consent API."
+msgstr "Comenzile, rambursările și coșurile se urmăresc în continuare: o comandă este un contract, nu un cookie. Identificatorii click-urilor din reclame și comportamentul din site așteaptă până instalezi un plugin de consimțământ. Complianz, CookieYes și Cookiebot sunt citite direct. Orice alt plugin are nevoie de WP Consent API."
+
+#. translators: %s: the consent plugin's name, e.g. Complianz.
+msgid "Read directly from %s."
+msgstr "Citit direct din %s."
 
 msgid "A marketing checkbox at checkout, never pre-ticked."
 msgstr "O casetă de marketing la finalizarea comenzii, niciodată bifată dinainte."

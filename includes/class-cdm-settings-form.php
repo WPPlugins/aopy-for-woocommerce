@@ -32,7 +32,13 @@ class Aopy_Settings_Form {
 	}
 
 	private static function render_tracking() {
-		$consent = Aopy_Consent::is_consent_api_present();
+		$source  = Aopy_Consent::consent_source();
+		$consent = 'none' !== $source;
+		$direct  = array(
+			'complianz' => 'Complianz',
+			'cookieyes' => 'CookieYes',
+			'cookiebot' => 'Cookiebot',
+		);
 		$mode    = Aopy_Heartbeat::consent_mode();
 		?>
 		<section class="aopy-sec" aria-labelledby="aopy-tracking-title">
@@ -49,7 +55,10 @@ class Aopy_Settings_Form {
 					<div class="aopy-grow">
 						<div class="aopy-row-t"><?php esc_html_e( 'Consent plugin', 'aopy-for-woocommerce' ); ?></div>
 						<?php if ( ! $consent ) : ?>
-							<p class="aopy-detail aopy-measure"><?php esc_html_e( 'Orders, refunds and carts are still tracked: an order is a contract, not a cookie. Ad click identifiers and on-site behaviour wait until you install a plugin that supports the WP Consent API: Complianz, Cookiebot or CookieYes.', 'aopy-for-woocommerce' ); ?></p>
+							<p class="aopy-detail aopy-measure"><?php esc_html_e( 'Orders, refunds and carts are still tracked: an order is a contract, not a cookie. Ad click identifiers and on-site behaviour wait until you install a consent plugin. Complianz, CookieYes and Cookiebot are read directly; any other needs the WP Consent API.', 'aopy-for-woocommerce' ); ?></p>
+						<?php elseif ( isset( $direct[ $source ] ) ) : ?>
+							<?php /* translators: %s: the consent plugin's name, e.g. Complianz. */ ?>
+							<p class="aopy-detail"><?php echo esc_html( sprintf( __( 'Read directly from %s.', 'aopy-for-woocommerce' ), $direct[ $source ] ) ); ?></p>
 						<?php endif; ?>
 					</div>
 					<div class="aopy-row-v<?php echo $consent ? '' : ' aopy-grey'; ?>"><?php echo esc_html( $consent ? __( 'Detected', 'aopy-for-woocommerce' ) : __( 'Not detected', 'aopy-for-woocommerce' ) ); ?></div>

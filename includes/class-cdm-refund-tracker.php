@@ -140,11 +140,6 @@ class Aopy_Refund_Tracker {
 		if ( null !== $consent_purposes ) {
 			$body['consentPurposes'] = $consent_purposes;
 		}
-		// 1.15.2 (R1-878): the same frozen evidence as the order rail.
-		$consent_evidence = Aopy_Consent_Evidence::order_field( $order );
-		if ( null !== $consent_evidence ) {
-			$body['consentEvidence'] = $consent_evidence;
-		}
 
 		// The visitor this buyer browsed as, frozen at checkout. A refund is
 		// often the first server-side call that arrives AFTER a browser-asserted

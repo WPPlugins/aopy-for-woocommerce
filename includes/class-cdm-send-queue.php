@@ -131,9 +131,8 @@ class Aopy_Send_Queue {
 	 * @param string $aid     Visitor id.
 	 * @param array  $events  { event, properties[, eid, timestamp] } wire events.
 	 * @param string $consent granted|denied|unknown.
-	 * @param string|null $order_id The order whose checkout sends them (R1-875 N1), else null.
 	 */
-	public static function track( $aid, $events, $consent, $order_id = null ) {
+	public static function track( $aid, $events, $consent ) {
 		if ( ! self::available() ) {
 			self::log_unavailable( '/api/track' );
 			return;
@@ -150,7 +149,7 @@ class Aopy_Send_Queue {
 			}
 		}
 
-		$envelope = Aopy_Api_Bodies::track_body( $aid, array(), $consent, $order_id );
+		$envelope = Aopy_Api_Bodies::track_body( $aid, array(), $consent );
 		$key      = md5( (string) wp_json_encode( $envelope ) );
 		if ( ! isset( self::$buffer[ $key ] ) ) {
 			self::$buffer[ $key ] = array(
@@ -175,15 +174,14 @@ class Aopy_Send_Queue {
 	 * @param string $email
 	 * @param array  $extra
 	 * @param string $consent
-	 * @param string|null $order_id The order whose checkout sends it (R1-875 N1), else null.
 	 */
-	public static function identify( $aid, $email, $extra, $consent, $order_id = null ) {
+	public static function identify( $aid, $email, $extra, $consent ) {
 		if ( ! self::available() ) {
 			self::log_unavailable( '/api/track/identify' );
 			return;
 		}
 		Aopy_Consent_Withdrawal::note_sent( $aid, $consent );
-		self::enqueue( '/api/track/identify', Aopy_Api_Bodies::identify_body( $aid, $email, $extra, $consent, $order_id ) );
+		self::enqueue( '/api/track/identify', Aopy_Api_Bodies::identify_body( $aid, $email, $extra, $consent ) );
 	}
 
 	/**

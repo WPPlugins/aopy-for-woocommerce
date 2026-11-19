@@ -256,8 +256,11 @@ class Aopy_Heartbeat {
 			'checkout_optin_enabled' => Aopy_Optin::is_enabled(),
 			'last_send_ok_at'        => Aopy_Api_Client::last_send_ok_at(),
 		);
-		// 1.15.0: the last Aopy rev handled; 1.15.1: the opt-in wording in use; R1-884: the ad-sharing box's switch, rev and privacy page.
-		$body = array_merge( $body, Aopy_Optin_Remote::body_fields(), class_exists( 'Aopy_Ad_Share_Remote' ) ? Aopy_Ad_Share_Remote::body_fields() : array() );
+		// 1.15.0: the last Aopy switch rev this store handled, so Aopy stops resending it.
+		$optin_rev = (string) get_option( Aopy_Optin::OPTION_REMOTE_REV, '' );
+		if ( '' !== $optin_rev ) {
+			$body['checkout_optin_rev'] = $optin_rev;
+		}
 		$off_until = (int) get_option( self::OPTION_STORE_OFF_UNTIL, 0 );
 		if ( $off_until <= time() ) {
 			$body['store'] = self::store_block();
@@ -302,9 +305,13 @@ class Aopy_Heartbeat {
 		$data_path = ( isset( $parsed['data_path'] ) && in_array( $parsed['data_path'], array( 'plugin', 'rest' ), true ) ) ? $parsed['data_path'] : '';
 		self::store_if_changed( self::OPTION_DATA_PATH, $data_path );
 
-		// 1.15.0: `checkout_optin_request` rides every answer until Aopy sees it handled; R1-884: so does `ad_share_request`.
-		Aopy_Optin_Remote::on_answer( $parsed, self::HOOK, self::GROUP );
-		class_exists( 'Aopy_Ad_Share_Remote' ) && Aopy_Ad_Share_Remote::on_answer( $parsed, self::HOOK, self::GROUP );
+		// 1.15.0: `checkout_optin_request` rides every answer until Aopy sees it handled. Applied once per rev, then one
+		// report heartbeat 90 s out: never sooner, Aopy takes one a minute per key. Without Action Scheduler the daily one reports.
+		$optin = isset( $parsed['checkout_optin_request'] ) ? Aopy_Optin::apply_remote_request( $parsed['checkout_optin_request'] ) : '';
+		if ( in_array( $optin, array( 'applied', 'unchanged', 'local_newer' ), true ) && function_exists( 'as_has_scheduled_action' )
+			&& ! as_has_scheduled_action( self::HOOK, array( 'optin_applied' ), self::GROUP ) ) {
+			as_schedule_single_action( time() + 90, self::HOOK, array( 'optin_applied' ), self::GROUP );
+		}
 
 		// 1.10.0: `catalogue_push` (absent = off) starts or stops the catalogue push.
 		if ( class_exists( 'Aopy_Catalogue' ) ) {

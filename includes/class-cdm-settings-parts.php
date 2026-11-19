@@ -115,33 +115,4 @@ class Aopy_Settings_Parts {
 	public static function resend_hint() {
 		return __( 'Clears the rejections and sends them again in the background, within a few minutes.', 'aopy-for-woocommerce' );
 	}
-
-	/**
-	 * R1-884: the ad-sharing checkout box, a card after the settings form. Read-only here: the merchant
-	 * switches it on in Aopy, where the shop name and privacy page are set; this row can only switch it off.
-	 */
-	public static function ad_share_row() {
-		if ( ! class_exists( 'Aopy_Ad_Share' ) ) {
-			return;
-		}
-		$on = Aopy_Ad_Share::is_enabled();
-		?>
-		<div class="aopy-card aopy-rows"><div class="aopy-row">
-			<div class="aopy-grow">
-				<div class="aopy-row-t aopy-with-i"><?php esc_html_e( 'Order sharing box', 'aopy-for-woocommerce' ); ?><?php self::info( __( 'About the order sharing box', 'aopy-for-woocommerce' ), __( 'An unticked box at checkout. A shopper who ticks it agrees that this shop shares their orders with Meta, Google and TikTok.', 'aopy-for-woocommerce' ) ); ?></div>
-				<?php if ( ! $on ) : ?>
-					<p class="aopy-detail"><?php esc_html_e( 'Switch it on in Aopy.', 'aopy-for-woocommerce' ); ?></p>
-				<?php endif; ?>
-			</div>
-			<div class="aopy-row-v<?php echo $on ? '' : ' aopy-grey'; ?>"><?php echo esc_html( $on ? __( 'On', 'aopy-for-woocommerce' ) : __( 'Off', 'aopy-for-woocommerce' ) ); ?></div>
-			<?php if ( $on ) : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="aopy-inline-form">
-					<input type="hidden" name="action" value="<?php echo esc_attr( Aopy_Ad_Share_Remote::OFF_ACTION ); ?>" />
-					<?php wp_nonce_field( Aopy_Ad_Share_Remote::OFF_NONCE ); ?>
-					<button type="submit" class="aopy-btn aopy-btn-small"><?php esc_html_e( 'Switch off', 'aopy-for-woocommerce' ); ?></button>
-				</form>
-			<?php endif; ?>
-		</div></div>
-		<?php
-	}
 }

@@ -44,9 +44,6 @@ class Aopy_Settings {
 		// not run as a side effect of saving the form.
 		add_action( 'admin_post_' . self::TEST_ACTION, array( __CLASS__, 'handle_test_event' ) );
 		add_action( 'admin_post_' . self::RESEND_ACTION, array( __CLASS__, 'handle_resend_rejected' ) );
-		if ( class_exists( 'Aopy_Auto_Update' ) ) {
-			Aopy_Auto_Update::init(); // R3-2: the "Automatic updates" click, admin-post only.
-		}
 	}
 
 	/**
@@ -186,7 +183,7 @@ class Aopy_Settings {
 			$previous = get_option( Aopy_Optin::OPTION_LABEL, '' );
 			return ( is_string( $previous ) && ! Aopy_Optin::looks_like_email( $previous ) ) ? $previous : '';
 		}
-		return Aopy_Heartbeat_Store::utf16_truncate( $value, 200 );
+		return substr( $value, 0, 200 );
 	}
 
 	/**

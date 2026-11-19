@@ -320,6 +320,29 @@ class Aopy_Api_Client {
 	}
 
 	/**
+	 * Links an anonymous visitor id to a real email -- mirrors
+	 * POST /api/track/identify's identifySchema exactly (aid/email/
+	 * firstName/lastName/phone/customFields/c).
+	 *
+	 * THE CONSENT STATE IS PASSED IN, NEVER ASSUMED (1.3.0). This method used
+	 * to hardcode `c: 'granted'`, which was defensible only while the caller
+	 * had already gated on a grant. It no longer has -- checkout identification
+	 * now runs on every checkout and states the shopper's real answer, and
+	 * Aopy's own isIdentifyAllowed() applies the organization's consent mode to
+	 * it. Hardcoding a grant here would have turned that server-side gate into
+	 * a rubber stamp for people who never agreed to anything.
+	 *
+	 * @param string $aid     Per-order/per-session anonymous id.
+	 * @param string $email   Customer email.
+	 * @param array  $extra   Optional firstName/lastName/phone/customFields.
+	 * @param string $consent granted|denied|unknown (Aopy_Consent::state()).
+	 * @return array|WP_Error
+	 */
+	public static function identify( $aid, $email, $extra, $consent ) {
+		return self::post( '/api/track/identify', Aopy_Api_Bodies::identify_body( $aid, $email, $extra, $consent ) );
+	}
+
+	/**
 	 * Sends a completed order to Aopy's MONEY-ADJACENT order confirmation
 	 * endpoint -- mirrors POST /api/track/order-confirm's `.strict()`
 	 * orderConfirmSchema EXACTLY (orderId/currency/total/customerEmail/
@@ -344,7 +367,7 @@ class Aopy_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public static function track_order( $body ) {
-		return self::post_order_rail( '/api/track/order-confirm', $body );
+		return self::post( '/api/track/order-confirm', $body );
 	}
 
 	/**
@@ -362,33 +385,7 @@ class Aopy_Api_Client {
 	 * @return array|WP_Error
 	 */
 	public static function track_refund( $body ) {
-		return self::post_order_rail( '/api/track/order-refund', $body );
-	}
-
-	/**
-	 * 1.15.2 (R1-878): an Aopy that predates `consentEvidence` refuses the
-	 * strict body with a 400. The order must still arrive, so the same body is
-	 * sent once more without the field; only when Aopy accepts that one does
-	 * the field stay off for a day (Aopy_Consent_Evidence), as the heartbeat
-	 * does with its store block. A 400 for another reason refuses the resend
-	 * too and leaves the field on. The retry chain and the Resend button both
-	 * come through here.
-	 *
-	 * @param string $path
-	 * @param array  $body
-	 * @return array|WP_Error
-	 */
-	private static function post_order_rail( $path, $body ) {
-		$result = self::post( $path, $body );
-		if ( isset( $body['consentEvidence'] ) && ! is_wp_error( $result ) && 400 === (int) wp_remote_retrieve_response_code( $result ) ) {
-			unset( $body['consentEvidence'] );
-			$result = self::post( $path, $body );
-			$code   = is_wp_error( $result ) ? 0 : (int) wp_remote_retrieve_response_code( $result );
-			if ( $code >= 200 && $code < 300 ) {
-				Aopy_Consent_Evidence::turn_order_rail_off();
-			}
-		}
-		return $result;
+		return self::post( '/api/track/order-refund', $body );
 	}
 
 	/**

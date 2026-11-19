@@ -88,47 +88,8 @@ class Aopy_Commands_Poller {
 		if ( ! Aopy_Commands::is_supported() || ! self::should_poll() ) {
 			return;
 		}
-		self::$refresh_wanted = false;
-		$delay                = self::handle_poll_response( Aopy_Api_Client::poll_commands() );
+		$delay = self::handle_poll_response( Aopy_Api_Client::poll_commands() );
 		self::schedule_poll( $delay );
-		// After the next poll is queued: the heartbeat's own ensure_scheduled() would
-		// otherwise queue it first, at its own pace.
-		if ( self::$refresh_wanted ) {
-			self::$refresh_wanted = false;
-			self::refresh_heartbeat();
-		}
-	}
-
-	/**
-	 * Set by a good answer that says `refresh: true` (a switch changed in Aopy).
-	 *
-	 * @var bool
-	 */
-	private static $refresh_wanted = false;
-
-	/** Seconds between two heartbeats a poll answer asked for. */
-	const REFRESH_MIN_GAP = 300;
-
-	/** Option holding the unix time of the last one. */
-	const OPTION_REFRESH_AT = 'aopy_poll_refresh_at';
-
-	/**
-	 * Sends the heartbeat a poll answer asked for, at most once per 5 minutes.
-	 * The heartbeat answer is how the store learns Aopy's storefront switches.
-	 * Never throws: a lost refresh is only today's wait for the daily heartbeat.
-	 */
-	private static function refresh_heartbeat() {
-		try {
-			$last = (int) get_option( self::OPTION_REFRESH_AT, 0 );
-			if ( $last > 0 && time() - $last < self::REFRESH_MIN_GAP ) {
-				return;
-			}
-			// Stamped before the call, so a failing heartbeat is not retried every poll.
-			update_option( self::OPTION_REFRESH_AT, time(), false );
-			Aopy_Heartbeat::send();
-		} catch ( Throwable $e ) {
-			return;
-		}
 	}
 
 	/**
@@ -165,9 +126,7 @@ class Aopy_Commands_Poller {
 		if ( isset( $parsed['command'] ) && is_array( $parsed['command'] ) ) {
 			Aopy_Commands_Runner::execute( $parsed['command'], self::server_now( $parsed ) );
 		}
-		// Additive field (Aopy 2026-11-25): only the boolean true asks for a heartbeat.
-		self::$refresh_wanted = isset( $parsed['refresh'] ) && true === $parsed['refresh'];
-		$next                 = ( isset( $parsed['next_poll_s'] ) && is_int( $parsed['next_poll_s'] ) ) ? $parsed['next_poll_s'] : Aopy_Commands::IDLE_SECONDS;
+		$next = ( isset( $parsed['next_poll_s'] ) && is_int( $parsed['next_poll_s'] ) ) ? $parsed['next_poll_s'] : Aopy_Commands::IDLE_SECONDS;
 		$next = max( Aopy_Commands::MIN_POLL_SECONDS, min( Aopy_Commands::MAX_POLL_SECONDS, $next ) );
 		// Idle polls are spread a little so stores updated together do not all
 		// ask in the same second; a waiting command keeps its exact pace.

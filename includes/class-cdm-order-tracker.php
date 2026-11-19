@@ -205,8 +205,6 @@ class Aopy_Order_Tracker {
 		// and flushed at once rather than at shutdown: a cash-on-delivery or
 		// on-site card payment queues the ORDER later in this same request,
 		// and a checkout arriving after its own purchase reads as abandoned.
-		// Both name this order in their evidence (1.15.2, R1-875 N1).
-		$order_id = (string) $order->get_id();
 		Aopy_Send_Queue::flush();
 		Aopy_Send_Queue::identify(
 			$aid,
@@ -221,8 +219,7 @@ class Aopy_Order_Tracker {
 					return is_string( $v ) && '' !== $v;
 				}
 			),
-			$consent,
-			$order_id
+			$consent
 		);
 
 		Aopy_Send_Queue::track(
@@ -241,8 +238,7 @@ class Aopy_Order_Tracker {
 					),
 				),
 			),
-			$consent,
-			$order_id
+			$consent
 		);
 		Aopy_Send_Queue::flush();
 	}

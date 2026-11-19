@@ -152,6 +152,15 @@ class Aopy_Settings {
 	 */
 	public static function sanitize_optin_label( $value ) {
 		$value = is_string( $value ) ? trim( wp_strip_all_tags( $value ) ) : '';
+		if ( Aopy_Optin::looks_like_email( $value ) ) {
+			add_settings_error(
+				Aopy_Optin::OPTION_LABEL,
+				'aopy_optin_label_email',
+				__( 'The opt-in wording was an email address, usually filled in by the browser\'s password manager. It was not saved. Write the sentence shoppers see next to the checkbox.', 'aopy-for-woocommerce' )
+			);
+			$previous = get_option( Aopy_Optin::OPTION_LABEL, '' );
+			return ( is_string( $previous ) && ! Aopy_Optin::looks_like_email( $previous ) ) ? $previous : '';
+		}
 		return substr( $value, 0, 200 );
 	}
 

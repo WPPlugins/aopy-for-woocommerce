@@ -102,10 +102,22 @@ class Aopy_Optin {
 		return (bool) get_option( self::OPTION_ENABLED, true );
 	}
 
+	/**
+	 * Whether a text holds an email address anywhere. The wording field sits
+	 * before a password field, so a browser password manager can fill it with
+	 * the saved login email; that address must never reach the checkout.
+	 *
+	 * @param mixed $text
+	 * @return bool
+	 */
+	public static function looks_like_email( $text ) {
+		return is_string( $text ) && 1 === preg_match( '/[^\s@]+@[^\s@]+\.[^\s@]+/', $text );
+	}
+
 	/** @return string The label shown next to the checkbox. */
 	public static function label() {
 		$stored = get_option( self::OPTION_LABEL, '' );
-		if ( is_string( $stored ) && '' !== trim( $stored ) ) {
+		if ( is_string( $stored ) && '' !== trim( $stored ) && ! self::looks_like_email( $stored ) ) {
 			return trim( $stored );
 		}
 		return __( 'Email me offers and news from this store', 'aopy-for-woocommerce' );

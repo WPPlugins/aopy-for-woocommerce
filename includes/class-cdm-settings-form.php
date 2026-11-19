@@ -75,6 +75,11 @@ class Aopy_Settings_Form {
 	/** Both consent sentences stay visible in full: the merchant reads them before agreeing. */
 	private static function render_optin() {
 		$label_option = Aopy_Optin::OPTION_LABEL;
+		$label_value  = (string) get_option( $label_option, '' );
+		if ( Aopy_Optin::looks_like_email( $label_value ) ) {
+			// Never shown, so a save of another setting cannot post it back.
+			$label_value = '';
+		}
 		?>
 		<section class="aopy-sec" aria-labelledby="aopy-optin-title">
 			<div class="aopy-sec-head"><div>
@@ -92,7 +97,7 @@ class Aopy_Settings_Form {
 					</div>
 					<div class="aopy-field">
 						<label for="<?php echo esc_attr( $label_option ); ?>"><?php esc_html_e( 'Opt-in wording', 'aopy-for-woocommerce' ); ?></label>
-						<input type="text" class="aopy-input" id="<?php echo esc_attr( $label_option ); ?>" name="<?php echo esc_attr( $label_option ); ?>" maxlength="200" value="<?php echo esc_attr( (string) get_option( $label_option, '' ) ); ?>" placeholder="<?php echo esc_attr( Aopy_Optin::label() ); ?>" />
+						<input type="text" class="aopy-input" id="<?php echo esc_attr( $label_option ); ?>" name="<?php echo esc_attr( $label_option ); ?>" maxlength="200" value="<?php echo esc_attr( $label_value ); ?>" placeholder="<?php echo esc_attr( Aopy_Optin::label() ); ?>" autocomplete="off" data-lpignore="true" data-1p-ignore data-form-type="other" />
 						<p class="aopy-detail aopy-measure"><?php esc_html_e( 'Shown next to the checkbox, in your own words and your shoppers\' language. This sentence is what the consent record refers to, so say plainly what they are agreeing to receive.', 'aopy-for-woocommerce' ); ?></p>
 					</div>
 				</div>
@@ -126,7 +131,7 @@ class Aopy_Settings_Form {
 				<div class="aopy-cols">
 					<div class="aopy-field">
 						<label for="aopy_rest_key"><?php esc_html_e( 'Aopy REST Key', 'aopy-for-woocommerce' ); ?></label>
-						<input type="password" class="aopy-input" id="aopy_rest_key" name="aopy_rest_key" value="" autocomplete="off" placeholder="<?php echo esc_attr( $hint ); ?>" />
+						<input type="password" class="aopy-input" id="aopy_rest_key" name="aopy_rest_key" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( $hint ); ?>" />
 						<p class="aopy-detail aopy-measure"><?php esc_html_e( 'Only needed when this site cannot reach Aopy over HTTPS, or the plugin was installed with no Aopy session open. Find it in your Aopy dashboard under Integrations > WooCommerce, on the same card you downloaded this plugin from.', 'aopy-for-woocommerce' ); ?></p>
 					</div>
 					<div class="aopy-field">

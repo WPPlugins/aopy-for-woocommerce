@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.14.0
+Stable tag: 1.14.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -113,6 +113,9 @@ Uninstalling deletes the plugin's own settings from your WordPress database, inc
 3. When Aopy rejects orders: the reason in plain words, how many items wait, and the button that sends them again.
 
 == Changelog ==
+
+= 1.14.1 =
+* Fix: the checkout opt-in box never shows an email address as its text, and a browser can no longer fill a login email into the opt-in wording field.
 
 = 1.14.0 =
 * New: Complianz, CookieYes and Cookiebot are read directly, even without the WP Consent API plugin. When a shopper accepts or refuses in your cookie banner, Aopy gets that answer.

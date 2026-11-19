@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.15.0
+Stable tag: 1.15.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -115,6 +115,10 @@ Uninstalling deletes the plugin's own settings from your WordPress database, inc
 3. When Aopy rejects orders: the reason in plain words, how many items wait, and the button that sends them again.
 
 == Changelog ==
+
+= 1.15.1 =
+* New: you can change the checkout opt-in wording from Aopy, next to its on/off switch; your store picks it up at its next check-in.
+* Fix: a long opt-in wording is cut at 200 characters, never in the middle of a letter.
 
 = 1.15.0 =
 * New: WoodMart price tracker sign-ups can be sent to Aopy price alerts, with the shopper's desired price, when the store turns it on in Aopy.

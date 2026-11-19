@@ -183,7 +183,7 @@ class Aopy_Settings {
 			$previous = get_option( Aopy_Optin::OPTION_LABEL, '' );
 			return ( is_string( $previous ) && ! Aopy_Optin::looks_like_email( $previous ) ) ? $previous : '';
 		}
-		return substr( $value, 0, 200 );
+		return Aopy_Heartbeat_Store::utf16_truncate( $value, 200 );
 	}
 
 	/**

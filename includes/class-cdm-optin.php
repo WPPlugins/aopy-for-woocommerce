@@ -93,6 +93,7 @@ class Aopy_Optin {
 		// an admin-only check would take a store connected after this version
 		// for one set up before it.
 		self::ensure_install_default();
+		Aopy_Optin_Remote::init();
 
 		// Classic checkout: render, then capture into the order being built.
 		add_action( 'woocommerce_review_order_before_submit', array( __CLASS__, 'render_classic_checkbox' ) );
@@ -114,48 +115,20 @@ class Aopy_Optin {
 	/** 1.15.0: when the merchant last flipped the switch on the WordPress settings page (unix seconds). */
 	const OPTION_LOCAL_SAVED_AT = 'aopy_checkout_optin_local_saved_at';
 
-	/** True while apply_remote_request() writes the option, so the settings sanitize does not stamp it as a WP save. */
+	/** True while apply_remote_request() writes an option, so neither the settings sanitize nor the wording hook stamps it as a WP save. */
 	public static $applying_remote = false;
 
 	/**
-	 * 1.15.0: a switch change asked in Aopy, {enabled, rev, age_s} in every heartbeat
-	 * response until this store reports it. Applied once per rev (compared as a number:
-	 * 32-bit PHP decodes Date.now() as a float), never over a flip saved here after it.
+	 * 1.15.0: a change asked in Aopy, {enabled, rev, age_s} and since 1.15.1 an optional
+	 * label, in every heartbeat response until this store reports it. Applied once per rev,
+	 * never over a change saved here after it. See Aopy_Optin_Remote::apply().
 	 *
 	 * @param mixed    $req The response's checkout_optin_request.
 	 * @param int|null $now Unix seconds; null = time().
 	 * @return string applied | unchanged | stale | local_newer | invalid
 	 */
 	public static function apply_remote_request( $req, $now = null ) {
-		$rev = is_array( $req ) && isset( $req['enabled'], $req['rev'], $req['age_s'] ) ? self::rev_digits( $req['rev'] ) : '';
-		if ( '' === $rev || ! is_bool( $req['enabled'] ) || ! is_int( $req['age_s'] ) || $req['age_s'] < 0 ) {
-			return 'invalid';
-		}
-		if ( (float) $rev <= (float) get_option( self::OPTION_REMOTE_REV, '0' ) ) {
-			return 'stale';
-		}
-		update_option( self::OPTION_REMOTE_REV, $rev, false );
-
-		$asked_at = ( null === $now ? time() : (int) $now ) - $req['age_s'];
-		if ( (int) get_option( self::OPTION_LOCAL_SAVED_AT, 0 ) > $asked_at ) {
-			return 'local_newer';
-		}
-		if ( self::is_enabled() === $req['enabled'] ) {
-			return 'unchanged';
-		}
-		self::$applying_remote = true;
-		try {
-			update_option( self::OPTION_ENABLED, $req['enabled'] ? '1' : '0' );
-		} finally {
-			self::$applying_remote = false;
-		}
-		return 'applied';
-	}
-
-	/** A positive whole rev (int, whole float or digit string) as plain digits, or ''. */
-	private static function rev_digits( $rev ) {
-		$rev = is_int( $rev ) || ( is_float( $rev ) && floor( $rev ) === $rev && $rev < 1e15 ) ? sprintf( '%.0f', $rev ) : $rev;
-		return is_string( $rev ) && preg_match( '/^[1-9][0-9]{0,14}$/', $rev ) ? $rev : '';
+		return Aopy_Optin_Remote::apply( $req, $now );
 	}
 
 	/**

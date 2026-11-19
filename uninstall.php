@@ -111,6 +111,7 @@ $aopy_options = array(
 	'aopy_checkout_optin_label',
 	'aopy_checkout_optin_remote_rev',
 	'aopy_checkout_optin_local_saved_at',
+	'aopy_checkout_optin_label_saved_at',
 	// Send diagnostics (class-cdm-api-client.php).
 	'aopy_last_send_ok_at',
 	'aopy_last_send_error',

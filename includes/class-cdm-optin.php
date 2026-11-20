@@ -394,7 +394,10 @@ class Aopy_Optin {
 			'store_url'      => home_url(),
 		);
 
-		$result = Aopy_Api_Client::identify( $aid, $email, $extra, Aopy_Consent::STATE_GRANTED );
+		// R1-874 (1.15.2): an email opt-in is consent to emails, not to tracking.
+		// The identify states the tracking answer frozen at checkout (this runs
+		// after payment, with no shopper), never a grant of its own.
+		$result = Aopy_Api_Client::deliver( '/api/track/identify', Aopy_Api_Bodies::order_identify_body( $aid, $email, $extra, $order ) );
 
 		if ( Aopy_Api_Client::send_rejected( $result ) ) {
 			// Aopy's final answer: recorded, never marked sent, not retried.

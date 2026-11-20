@@ -180,8 +180,9 @@ class Aopy_Consent {
 	 * install can serve EU visitors whose CMP geo-switches the type. Merchants
 	 * lose nothing they could lawfully use: an opt-out visitor who never touches
 	 * the banner stays `unknown`, and Aopy's per-organization consent mode
-	 * decides. For 'optin' the API's own wp_has_consent() already means
-	 * "allow cookie present"; for any other type the cookie itself is checked.
+	 * decides. Under every type, 'optin' included, the stored allow cookie
+	 * itself is checked (1.15.2, R1-878): a filter can answer wp_has_consent()
+	 * yes with no cookie, which is no answer from the visitor.
 	 *
 	 * NO WP CONSENT API (R1-730): the detected consent plugin's own cookies,
 	 * Aopy_Consent_Cmp::purposes(); statistics answers `an`, marketing `ad`;
@@ -249,6 +250,8 @@ class Aopy_Consent {
 			return self::STATE_UNKNOWN;
 		}
 		$type = wp_get_consent_type();
+		Aopy_Consent_Evidence::note( 'fn:wp_get_consent_type', is_string( $type ) ? $type : '' );
+		Aopy_Consent_Evidence::type( $type );
 		if ( empty( $type ) || ! is_string( $type ) ) {
 			return self::STATE_UNKNOWN;
 		}
@@ -256,11 +259,10 @@ class Aopy_Consent {
 		if ( 'deny' === $cookie ) {
 			return self::STATE_DENIED;
 		}
-		if ( 'optin' === $type ) {
-			return wp_has_consent( $category ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
-		}
-		// optout or an unknown type: the visitor must have said "allow" themselves.
-		return ( 'allow' === $cookie && wp_has_consent( $category ) ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
+		// Every type: the visitor must have said "allow" themselves.
+		$has = wp_has_consent( $category );
+		Aopy_Consent_Evidence::note( 'fn:wp_has_consent(' . $category . ')', $has ? 'true' : 'false' );
+		return ( 'allow' === $cookie && $has ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
 	}
 
 	/**
@@ -342,6 +344,23 @@ class Aopy_Consent {
 		$ad = self::choice( 'marketing' );
 		$pz = ( self::detected_plugins() && self::wp_cookie_denied( 'preferences' ) ) ? self::STATE_DENIED : $ad;
 		return array( 'an' => self::state(), 'ad' => $ad, 'pz' => $pz );
+	}
+
+	/**
+	 * R1-878 (1.15.2): purposes() plus what that very read looked at
+	 * (Aopy_Consent_Evidence), so `cp` and `cev` come from one read.
+	 *
+	 * @param string|null $order_id The order whose checkout request this is (R1-875 N1), or null.
+	 * @return array array( {an, ad, pz}, evidence ).
+	 */
+	public static function purposes_with_evidence( $order_id = null ) {
+		Aopy_Consent_Evidence::start();
+		try {
+			$purposes = self::purposes();
+		} finally {
+			$evidence = Aopy_Consent_Evidence::stop( $order_id );
+		}
+		return array( $purposes, $evidence );
 	}
 
 	/**

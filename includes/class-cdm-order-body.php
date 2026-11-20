@@ -67,6 +67,18 @@ class Aopy_Order_Body {
 		if ( null !== $consent_purposes ) {
 			$body['consentPurposes'] = $consent_purposes;
 		}
+		// R1-884: the shopper's yes to the ad-sharing box, frozen on this order at checkout. Never a no.
+		$ad_share = class_exists( 'Aopy_Ad_Share' ) ? Aopy_Ad_Share::body_field( $order ) : null;
+		if ( null !== $ad_share ) {
+			$body['adShareConsent'] = $ad_share;
+		}
+		// 1.15.2 (R1-878): what the checkout read to reach that answer, frozen
+		// with it. Absent on an older order, and while the field is off for the
+		// day after an Aopy that predates it refused it (Aopy_Api_Client).
+		$consent_evidence = Aopy_Consent_Evidence::order_field( $order );
+		if ( null !== $consent_evidence ) {
+			$body['consentEvidence'] = $consent_evidence;
+		}
 
 		// WHO was browsing. Frozen onto the order during the customer's own
 		// checkout request -- the last moment the WooCommerce session is

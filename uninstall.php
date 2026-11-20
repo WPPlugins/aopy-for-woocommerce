@@ -112,6 +112,12 @@ $aopy_options = array(
 	'aopy_checkout_optin_remote_rev',
 	'aopy_checkout_optin_local_saved_at',
 	'aopy_checkout_optin_label_saved_at',
+	// Ad-sharing checkout box: switch, shop name, privacy page, last Aopy ask, WordPress "off" time (class-cdm-ad-share.php).
+	'aopy_ad_share_enabled',
+	'aopy_ad_share_shop',
+	'aopy_ad_share_privacy_url',
+	'aopy_ad_share_remote_rev',
+	'aopy_ad_share_local_off_at',
 	// Send diagnostics (class-cdm-api-client.php).
 	'aopy_last_send_ok_at',
 	'aopy_last_send_error',
@@ -137,6 +143,8 @@ $aopy_options = array(
 	'aopy_price_drop_active',
 	'aopy_back_in_stock_active',
 	'aopy_store_block_off_until',
+	// Order-rail consent evidence switched off for a day after a 400 (class-cdm-consent-evidence.php, 1.15.2).
+	'aopy_consent_evidence_off_until',
 	// WoodMart price tracker forwarding switch (class-cdm-theme-price-tracker.php, 1.15.0).
 	'aopy_theme_price_tracker_active',
 	// Coupon commands: poll backoff, recent verdicts, run lock (class-cdm-commands.php).

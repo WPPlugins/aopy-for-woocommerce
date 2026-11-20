@@ -197,13 +197,14 @@ class Aopy_Tracker_Script {
 	 * predicate is true for unset categories when no consent type is set or
 	 * under opt-out, which would turn an unanswered purpose into a grant
 	 * (R2-5). Unset = unknown; an analytics answer that is still unknown
-	 * decides nothing, as in the SDK.
+	 * decides nothing, as in the SDK; the one exception is a marketing deny on a
+	 * Complianz page, which is always sent.
 	 *
 	 * R1-743, Complianz (the tracker's cmp/complianz.ts rule): it sets
 	 * statistics=allow through the API on every load under forceEnableStats
 	 * (complianz.js:1135, :1793), so analytics then follows the marketing
-	 * answer; under a consent type that asks nothing (`other`) it allows every
-	 * category with no banner, so the event decides nothing. A grant also needs
+	 * answer; only the `optin` type grants (any other type allows every
+	 * category with no banner, so it never grants). A grant also needs
 	 * `<prefix>banner-status` = dismissed and no `show` copy; a denial counts alone.
 	 * Its settings are read from window.complianz at event time: this HTML is
 	 * cached, and the consent type can differ per visitor (geo-IP).
@@ -215,12 +216,12 @@ class Aopy_Tracker_Script {
 			. 'var d=(e&&e.detail)||{};'
 			. 'function c(k){var p=' . wp_json_encode( Aopy_Consent::cookie_prefix() . '_' ) . '+k+"=",a=document.cookie.split("; "),r=null;for(var i=0;i<a.length;i++){if(a[i].indexOf(p)===0){var s=a[i].slice(p.length);if(s==="deny")return s;if(s==="allow")r=s}}return r}'
 			. 'var z=window.complianz;'
-			. 'if(z&&!/^opt(in|out)$/.test(String(z.consenttype)))return;'
+			. 'var g=!z||String(z.consenttype)==="optin";'
 			. 'function b(){var n=String(z.prefix||"cmplz_")+"banner-status=",a=document.cookie.split("; "),y=0;for(var i=0;i<a.length;i++){if(a[i].indexOf(n)===0){var s=a[i].slice(n.length);if(s==="show")return 0;if(s==="dismissed")y=1}}return y}'
-			. 'var ok=!z||b();'
+			. 'var ok=g&&(!z||b());'
 			. 'function v(k){var s=d[k]||c(k);return s==="allow"?(ok?"granted":"unknown"):s==="deny"?"denied":"unknown"}'
-			. 'var an=v(z&&/^(1|true)$/.test(String(z.forceEnableStats))?"marketing":"statistics");if(an==="unknown")return;'
 			. 'var ad=v("marketing");'
+			. 'var an=v(z&&/^(1|true)$/.test(String(z.forceEnableStats))?"marketing":"statistics");if(an==="unknown"&&(!z||ad!=="denied"))return;'
 			. 'cdm.consent({analytics:an,advertising:ad,personalization:ad})});';
 	}
 }

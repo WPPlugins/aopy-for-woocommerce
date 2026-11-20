@@ -89,8 +89,8 @@ class Aopy_Consent_Cmp {
 
 	/**
 	 * Complianz: `<prefix><category>` = allow|deny, `<prefix>banner-status` =
-	 * dismissed once the banner was closed. A denial counts under a consent type
-	 * that asks (optin, optout); a grant also needs `dismissed`. Under
+	 * dismissed once the banner was closed. A denial counts under every consent type;
+	 * a grant needs the `optin` type and `dismissed`. Under
 	 * forceEnableStats Complianz writes statistics=allow on every load
 	 * (complianz.js:1135), so analytics follows the marketing answer. Without
 	 * its settings only a stored deny under the default prefix counts, and none
@@ -100,19 +100,24 @@ class Aopy_Consent_Cmp {
 	 */
 	private static function complianz_purposes() {
 		$s = self::complianz_settings();
+		if ( null !== $s ) {
+			Aopy_Consent_Evidence::note( 'opt:complianz.consenttype', $s['consenttype'] );
+			Aopy_Consent_Evidence::note( 'opt:complianz.force_stats', self::complianz_forced( $s ) ? 'true' : 'false' );
+			Aopy_Consent_Evidence::type( $s['consenttype'] );
+		}
 		if ( null === $s && self::cookie_name_starts( 'cmplz_rt_' ) ) {
 			return array( 'an' => Aopy_Consent::STATE_UNKNOWN, 'ad' => Aopy_Consent::STATE_UNKNOWN, 'pz' => Aopy_Consent::STATE_UNKNOWN );
 		}
 		$prefix    = null === $s ? 'cmplz_' : $s['prefix'];
-		$asks      = null !== $s && self::complianz_asks( $s );
+		$grants    = null !== $s && self::complianz_grants( $s );
 		$dismissed = Aopy_Consent::STATE_GRANTED === self::stated( self::cookie_values( $prefix . 'banner-status' ), 'dismissed', 'show' );
 		$forced    = null !== $s && self::complianz_forced( $s );
-		$value     = function ( $category ) use ( $prefix, $asks, $dismissed, $s ) {
+		$value     = function ( $category ) use ( $prefix, $grants, $dismissed ) {
 			$v = self::stated( self::cookie_values( $prefix . $category ), 'allow', 'deny' );
 			if ( Aopy_Consent::STATE_DENIED === $v ) {
-				return ( $asks || null === $s ) ? $v : Aopy_Consent::STATE_UNKNOWN;
+				return $v;
 			}
-			return ( $asks && $dismissed ) ? $v : Aopy_Consent::STATE_UNKNOWN;
+			return ( $grants && $dismissed ) ? $v : Aopy_Consent::STATE_UNKNOWN;
 		};
 		$ad = $value( 'marketing' );
 		return array( 'an' => $forced ? $ad : $value( 'statistics' ), 'ad' => $ad, 'pz' => $ad );
@@ -156,10 +161,10 @@ class Aopy_Consent_Cmp {
 
 	/**
 	 * @param array $s complianz_settings().
-	 * @return bool Whether its consent type asks the visitor (optin, optout); `other` allows everything with no banner.
+	 * @return bool Whether a stored allow can grant: only the explicit opt-in type; every other type, or none, grants nothing.
 	 */
-	public static function complianz_asks( $s ) {
-		return 1 === preg_match( '/^opt(in|out)$/', (string) $s['consenttype'] );
+	public static function complianz_grants( $s ) {
+		return isset( $s['consenttype'] ) && 'optin' === $s['consenttype'];
 	}
 
 	/**
@@ -253,7 +258,8 @@ class Aopy_Consent_Cmp {
 	 * name both arrive in the Cookie header, and PHP's $_COOKIE keeps only one,
 	 * so $_COOKIE is read only when there is no header. A copy that is not
 	 * valid percent-encoding or not UTF-8 is no answer, as decodeURIComponent
-	 * throws in the tracker.
+	 * throws in the tracker. What it returns is the read Aopy_Consent_Evidence
+	 * records (R1-878).
 	 *
 	 * @param string $name Exact cookie name.
 	 * @return string[]
@@ -262,7 +268,9 @@ class Aopy_Consent_Cmp {
 		if ( ! isset( $_SERVER['HTTP_COOKIE'] ) || ! is_string( $_SERVER['HTTP_COOKIE'] ) ) {
 			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared to literals, never stored or output.
 			$one = isset( $_COOKIE[ $name ] ) && is_string( $_COOKIE[ $name ] ) ? wp_unslash( $_COOKIE[ $name ] ) : null;
-			return null === $one ? array() : array( $one );
+			$out = null === $one ? array() : array( $one );
+			Aopy_Consent_Evidence::cookie( $name, $out );
+			return $out;
 		}
 		$out = array();
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- parsed and compared to literals, never stored or output.
@@ -281,6 +289,7 @@ class Aopy_Consent_Cmp {
 				$out[] = $value;
 			}
 		}
+		Aopy_Consent_Evidence::cookie( $name, $out );
 		return $out;
 	}
 

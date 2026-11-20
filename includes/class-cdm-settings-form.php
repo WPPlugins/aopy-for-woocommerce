@@ -28,6 +28,7 @@ class Aopy_Settings_Form {
 				<button type="submit" class="aopy-btn aopy-btn-primary"><?php esc_html_e( 'Save changes', 'aopy-for-woocommerce' ); ?></button>
 			</div>
 		</form>
+		<?php Aopy_Settings_Parts::ad_share_row(); // R1-884: after the options form, so its off button is a form of its own. ?>
 		<?php
 	}
 

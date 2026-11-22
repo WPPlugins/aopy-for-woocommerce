@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.15.2
+Stable tag: 1.15.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,9 @@ Uninstalling deletes the plugin's own settings from your WordPress database, inc
 3. When Aopy rejects orders: the reason in plain words, how many items wait, and the button that sends them again.
 
 == Changelog ==
+
+= 1.15.3 =
+* Privacy: the Aopy visitor cookie lasts at most 13 months (395 days) from the visitor's first visit, and the plugin sets it only for a visitor the Aopy script already counts.
 
 = 1.15.2 =
 * Fix: a shopper's cookie answer counts as a yes only when the shopper chose it in your cookie banner. A WP Consent API "yes" with no stored choice now counts as not answered.

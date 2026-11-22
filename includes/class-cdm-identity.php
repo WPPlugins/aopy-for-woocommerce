@@ -72,8 +72,18 @@ class Aopy_Identity {
 	/** Same cookie name and shape Aopy_Tracker_Script/Aopy_Attribution already read. */
 	const COOKIE_NAME = '_cdm_aid';
 
-	/** Chrome (and now the wider spec) caps any cookie's Max-Age at 400 days; matches L01 5.4. */
-	const COOKIE_DAYS = 400;
+	/**
+	 * R1-620: the longest this cookie lives from any write, and never past this many days from the first write
+	 * (the cookie policy says 13 months). One number with src/lib/tracking/aid-lifetime.ts AID_MAX_DAYS;
+	 * tests/unit/tracker/aid-lifetime-parity.test.ts keeps them equal.
+	 */
+	const COOKIE_DAYS = 395;
+
+	/**
+	 * R1-620: the cookie ends at most this many days after the tracker's own first expiry (the `e` parameter, ms,
+	 * the _cdm_aidc copy: 365 days from the first write), so 365 + 30 = COOKIE_DAYS.
+	 */
+	const GRACE_DAYS = 30;
 
 	/** Same generous, never-real shape cap as Aopy_Attribution::COOKIE_AID_MAX_LENGTH. */
 	const MAX_LENGTH = 128;
@@ -99,6 +109,14 @@ class Aopy_Identity {
 	 * @var bool|null
 	 */
 	public static $headers_sent_override = null;
+
+	/**
+	 * Test seam (R1-620): a callable( $name, $value, $options ) stands in for setcookie(), which the CLI run cannot
+	 * exercise (its headers are always sent), so a test reads the `expires` this route really writes.
+	 *
+	 * @var callable|null
+	 */
+	public static $cookie_sink = null;
 
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_routes' ) );
@@ -130,7 +148,7 @@ class Aopy_Identity {
 	}
 
 	/**
-	 * @param WP_REST_Request $request Unused -- the route takes no input.
+	 * @param WP_REST_Request|null $request Only `e` is read (R1-620): the tracker's _cdm_aidc first expiry, in ms.
 	 * @return WP_REST_Response
 	 */
 	public static function handle( $request ) {
@@ -145,10 +163,12 @@ class Aopy_Identity {
 		do_action( 'litespeed_control_set_nocache', 'aopy identity route' );
 
 		$headers_sent = null !== self::$headers_sent_override ? self::$headers_sent_override : headers_sent();
-		$decision     = self::resolve( self::existing_cookie(), Aopy_Consent::is_identity_seed_allowed(), ! $headers_sent );
+		$param        = is_object( $request ) && method_exists( $request, 'get_param' ) ? $request->get_param( 'e' ) : null;
+		$expires      = self::expiry( $param, time() );
+		$decision     = self::resolve( self::existing_cookie(), Aopy_Consent::is_identity_seed_allowed(), ! $headers_sent, $expires );
 
 		if ( $decision['write'] ) {
-			self::set_cookie( $decision['aid'] );
+			self::set_cookie( $decision['aid'], $expires );
 		}
 
 		$response = rest_ensure_response( array( 'aid' => $decision['aid'] ) );
@@ -167,15 +187,17 @@ class Aopy_Identity {
 	 * @param bool        $consent  Aopy_Consent::is_identity_seed_allowed().
 	 * @param bool        $can_send Whether headers can still go out (false:
 	 *                              output started earlier).
-	 * @return array{aid: string|null, write: bool} `write` means "mint or
-	 *              refresh the cookie"; `aid` is what the JSON body reports:
+	 * @param int|null    $expires  self::expiry() of the request (R1-620). Null:
+	 *                              no valid `e`, so no cookie is written.
+	 * @return array{aid: string|null, write: bool} `write` means "refresh the
+	 *              cookie" (it never mints, R1-620); `aid` is what the JSON body reports:
 	 *              exactly the id this response's Set-Cookie writes, else
 	 *              null (R1-604). The tracker's R3-23 repair reads it: when
 	 *              the refresh wrote back an id the server had moved that
 	 *              browser off, the tracker writes its replacement again.
 	 */
-	public static function resolve( $existing, $consent, $can_send = true ) {
-		if ( ! $can_send ) {
+	public static function resolve( $existing, $consent, $can_send = true, $expires = null ) {
+		if ( ! $can_send || null === $expires ) {
 			// R1-604: neither the no-cache headers nor the Set-Cookie can leave,
 			// so an id in this body would reach a cache with no headers telling
 			// it not to store it. None is named and nothing is minted.
@@ -205,21 +227,40 @@ class Aopy_Identity {
 				'write' => true,
 			);
 		}
+		// R1-620: no cookie on the request means no write and no mint. The tracker sends `e` only from its own
+		// _cdm_aidc copy, so the browser already holds an id; a server-minted one would split the identity.
 		return array(
-			'aid'   => self::mint(),
-			'write' => true,
+			'aid'   => null,
+			'write' => false,
 		);
 	}
 
 	/**
-	 * `anon_` + 22 alnum chars -- the exact shape src/tracker/core/util.ts's
-	 * generateId() mints client-side, so a server- and client-minted id are
-	 * indistinguishable to every other reader of this cookie.
+	 * R1-620: when the cookie ends. A write lasts at most COOKIE_DAYS from now, and never more than GRACE_DAYS past
+	 * the tracker's first expiry `e` (ms), so a later visit cannot slide the id past 395 days from its first write.
+	 * No `e`, or one that is not a positive whole number of ms, or one already past: null, and nothing is written
+	 * (an old tracker sends none; the plugin release ships after the tracker flip).
 	 *
-	 * @return string
+	 * @param mixed $raw The request's `e`.
+	 * @param int   $now Unix time.
+	 * @return int|null Unix time, or null for "write no cookie".
 	 */
-	private static function mint() {
-		return 'anon_' . wp_generate_password( 22, false, false );
+	public static function expiry( $raw, $now ) {
+		if ( ! is_string( $raw ) && ! is_int( $raw ) ) {
+			return null;
+		}
+		$raw = (string) $raw;
+		// `\z`, never `$`: `$` also matches before a trailing newline.
+		if ( 1 !== preg_match( '/^[0-9]{1,16}\z/', $raw ) ) {
+			return null;
+		}
+		// Whole seconds from the digits: no 13-digit integer, which overflows 32-bit PHP.
+		$first_seconds = (int) substr( $raw, 0, -3 );
+		if ( $first_seconds <= 0 ) {
+			return null;
+		}
+		$expires = min( $now + self::COOKIE_DAYS * DAY_IN_SECONDS, $first_seconds + self::GRACE_DAYS * DAY_IN_SECONDS );
+		return $expires > $now ? $expires : null;
 	}
 
 	/**
@@ -257,18 +298,20 @@ class Aopy_Identity {
 	 * worse than the 7-day JS cookie this route exists to outlive.
 	 *
 	 * @param string $aid
+	 * @param int    $expires Unix time, from self::expiry().
 	 */
-	private static function set_cookie( $aid ) {
-		setcookie(
-			self::COOKIE_NAME,
-			$aid,
-			array(
-				'expires'  => time() + self::COOKIE_DAYS * DAY_IN_SECONDS,
-				'path'     => '/',
-				'secure'   => is_ssl(),
-				'httponly' => false,
-				'samesite' => 'Lax',
-			)
+	private static function set_cookie( $aid, $expires ) {
+		$options = array(
+			'expires'  => $expires,
+			'path'     => '/',
+			'secure'   => is_ssl(),
+			'httponly' => false,
+			'samesite' => 'Lax',
 		);
+		if ( null !== self::$cookie_sink ) {
+			call_user_func( self::$cookie_sink, self::COOKIE_NAME, $aid, $options );
+			return;
+		}
+		setcookie( self::COOKIE_NAME, $aid, $options );
 	}
 }

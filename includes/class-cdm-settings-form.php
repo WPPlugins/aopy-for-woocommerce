@@ -30,6 +30,11 @@ class Aopy_Settings_Form {
 		</form>
 		<?php Aopy_Settings_Parts::ad_share_row(); // R1-884: after the options form, so its off button is a form of its own. ?>
 		<?php
+		if ( class_exists( 'Aopy_Auto_Update' ) ) {
+			Aopy_Auto_Update::render_row(); // R3-2: the merchant's own switch; rendering writes nothing.
+		}
+		?>
+		<?php
 	}
 
 	private static function render_tracking() {

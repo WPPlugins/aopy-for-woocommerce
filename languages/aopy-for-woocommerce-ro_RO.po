@@ -451,6 +451,46 @@ msgstr "Aopy nu a putut accepta acest element așa cum a fost trimis. Contacteaz
 msgid "Aopy was not available. Resend in a few minutes."
 msgstr "Aopy nu era disponibil. Retrimite peste câteva minute."
 
+# Automatic updates row.
+msgid "Automatic updates"
+msgstr "Actualizări automate"
+
+msgid "WordPress installs new Aopy versions for you when they come out."
+msgstr "WordPress instalează singur versiunile noi Aopy, când apar."
+
+msgid "Only users who can update plugins can change this."
+msgstr "Doar utilizatorii care pot actualiza pluginuri pot schimba asta."
+
+msgid "Automatic plugin updates are turned off for this whole site."
+msgstr "Actualizările automate ale pluginurilor sunt oprite pentru tot site-ul."
+
+msgid "Your site or host sets this, so it cannot be changed here."
+msgstr "Setarea vine de la site sau de la gazdă, deci nu o poți schimba aici."
+
+msgid "Automatic updates are on."
+msgstr "Actualizările automate sunt pornite."
+
+msgid "Automatic updates are off."
+msgstr "Actualizările automate sunt oprite."
+
+msgid "Automatic updates cannot be changed here."
+msgstr "Actualizările automate nu pot fi schimbate aici."
+
+msgid "Nothing was changed."
+msgstr "Nu s-a schimbat nimic."
+
+msgid "On"
+msgstr "Pornit"
+
+msgid "Off"
+msgstr "Oprit"
+
+msgid "Turn on"
+msgstr "Pornește"
+
+msgid "Turn off"
+msgstr "Oprește"
+
 # Obsolete: the msgid no longer exists in the code.
 #~ msgid "Reconnect to Aopy"
 #~ msgstr "Reconectează-te la Aopy"

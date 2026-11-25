@@ -151,6 +151,8 @@ $aopy_options = array(
 	'aopy_cmd_backoff',
 	'aopy_cmd_done',
 	'aopy_cmd_lock',
+	// Last refresh heartbeat a poll answer asked for (class-cdm-commands-poller.php, 1.15.4).
+	'aopy_poll_refresh_at',
 	// Catalogue push: Aopy's contract version, the pass in flight, its lock,
 	// the last complete pass and the next due time (class-cdm-catalogue.php).
 	'aopy_cat_push',

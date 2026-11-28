@@ -39,12 +39,13 @@
  *
  *   3. May we report the ORDER the shopper just placed? That is a contract,
  *      not consent -- the same lawful basis under which the merchant already
- *      stores the order, charges the card and ships the goods. Orders,
- *      refunds, carts and checkouts are therefore SENT, always, carrying the
- *      shopper's real consent state in the envelope so Aopy's own ledger and
+ *      stores the order, charges the card and ships the goods. Orders and
+ *      refunds are therefore SENT, always, carrying the shopper's real
+ *      consent state in the envelope so Aopy's own ledger and
  *      per-organization consent mode decide what may then be done with it.
- *      One exception (R1-12): a cart event Aopy is certain to drop unread is
- *      not queued -- Aopy_Cart_Tracker::server_drops_it().
+ *      Cart events and the checkout identify + startedCheckout are
+ *      visitor tracking: queued only where Aopy would keep them (R1-868,
+ *      Aopy_Send_Gate).
  *      -> state()
  *
  * WHAT THIS DOES NOT DO: grant by absence. state() answers `unknown` when no
@@ -52,8 +53,8 @@
  * it hands the decision to Aopy's server-side gate, which applies the
  * organization's own consent mode (default `strict`, which drops it). The
  * difference from 1.2.2 is that the drop is now RECORDED and VISIBLE instead
- * of being an invisible client-side silence -- except for the cart events of
- * Aopy_Cart_Tracker::server_drops_it(), which are not sent at all.
+ * of being an invisible client-side silence -- except for the cart and
+ * checkout sends Aopy_Send_Gate holds back, which are not sent at all.
  *
  * WHY 'statistics' IS STILL THE BEHAVIOURAL CATEGORY AND 'marketing' THE
  * CLICK-ID ONE: a click id exists for one purpose, to attribute a sale to an
@@ -179,8 +180,9 @@ class Aopy_Consent {
 	 * install can serve EU visitors whose CMP geo-switches the type. Merchants
 	 * lose nothing they could lawfully use: an opt-out visitor who never touches
 	 * the banner stays `unknown`, and Aopy's per-organization consent mode
-	 * decides. For 'optin' the API's own wp_has_consent() already means
-	 * "allow cookie present"; for any other type the cookie itself is checked.
+	 * decides. Under every type, 'optin' included, the stored allow cookie
+	 * itself is checked (1.15.2, R1-878): a filter can answer wp_has_consent()
+	 * yes with no cookie, which is no answer from the visitor.
 	 *
 	 * NO WP CONSENT API (R1-730): the detected consent plugin's own cookies,
 	 * Aopy_Consent_Cmp::purposes(); statistics answers `an`, marketing `ad`;
@@ -248,6 +250,8 @@ class Aopy_Consent {
 			return self::STATE_UNKNOWN;
 		}
 		$type = wp_get_consent_type();
+		Aopy_Consent_Evidence::note( 'fn:wp_get_consent_type', is_string( $type ) ? $type : '' );
+		Aopy_Consent_Evidence::type( $type );
 		if ( empty( $type ) || ! is_string( $type ) ) {
 			return self::STATE_UNKNOWN;
 		}
@@ -255,11 +259,10 @@ class Aopy_Consent {
 		if ( 'deny' === $cookie ) {
 			return self::STATE_DENIED;
 		}
-		if ( 'optin' === $type ) {
-			return wp_has_consent( $category ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
-		}
-		// optout or an unknown type: the visitor must have said "allow" themselves.
-		return ( 'allow' === $cookie && wp_has_consent( $category ) ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
+		// Every type: the visitor must have said "allow" themselves.
+		$has = wp_has_consent( $category );
+		Aopy_Consent_Evidence::note( 'fn:wp_has_consent(' . $category . ')', $has ? 'true' : 'false' );
+		return ( 'allow' === $cookie && $has ) ? self::STATE_GRANTED : self::STATE_UNKNOWN;
 	}
 
 	/**
@@ -341,6 +344,23 @@ class Aopy_Consent {
 		$ad = self::choice( 'marketing' );
 		$pz = ( self::detected_plugins() && self::wp_cookie_denied( 'preferences' ) ) ? self::STATE_DENIED : $ad;
 		return array( 'an' => self::state(), 'ad' => $ad, 'pz' => $pz );
+	}
+
+	/**
+	 * R1-878 (1.15.2): purposes() plus what that very read looked at
+	 * (Aopy_Consent_Evidence), so `cp` and `cev` come from one read.
+	 *
+	 * @param string|null $order_id The order whose checkout request this is (R1-875 N1), or null.
+	 * @return array array( {an, ad, pz}, evidence ).
+	 */
+	public static function purposes_with_evidence( $order_id = null ) {
+		Aopy_Consent_Evidence::start();
+		try {
+			$purposes = self::purposes();
+		} finally {
+			$evidence = Aopy_Consent_Evidence::stop( $order_id );
+		}
+		return array( $purposes, $evidence );
 	}
 
 	/**
@@ -433,30 +453,7 @@ class Aopy_Consent {
 	 * way DELIVERS a withdrawal when this visitor's answer flipped from a
 	 * grant to a refusal.
 	 *
-	 * THE CLASS THIS KILLS (2026-08-18, proven live in the browser SDK and
-	 * mirrored here): every consent gate in this plugin was a BRANCH and only
-	 * a branch -- `granted` sent, anything else `return`ed. A refusal
-	 * therefore produced no row anywhere, and Aopy's ad-platform fan-out
-	 * (run-order-capi-fanout.ts) answers "may we ship this person's hashed
-	 * email to Meta?" from the newest `consent_update` row it can find. A
-	 * shopper who granted, was identified onto a contact, and then withdrew
-	 * kept their last STORED answer -- "granted" -- forever, because going
-	 * quiet is indistinguishable from never having been here.
-	 *
-	 * ONLY A SEEN GRANT CAN BE WITHDRAWN. `wp_has_consent()` returning false
-	 * covers two different situations -- "declined" and "the banner has not
-	 * been answered yet" -- and this plugin cannot tell them apart from that
-	 * boolean without guessing at consent-plugin internals (see this file's
-	 * header on why guessing is banned here). So the withdrawal fires on a
-	 * TRANSITION we observed ourselves: a session in which this plugin
-	 * previously saw a grant, and now sees an explicit deny (the consent
-	 * plugin's or the API's stored 'deny'). A grant that turned unknown
-	 * (a banner shown again, F3) waits; an unanswered banner never recorded a
-	 * grant, so neither produces a fabricated refusal.
-	 *
-	 * At most ONCE per WooCommerce session, and only with a session aid --
-	 * the same id the grants were filed under. Without it the refusal has no
-	 * visitor to name and Aopy's ledger has nothing to anchor it to.
+	 * The withdrawal transition itself is Aopy_Consent_Withdrawal::observe().
 	 *
 	 * ONE DEFINITION OF THE ANSWER. This method records the transition and then
 	 * answers with state() -- it does not compute a state of its own. The two
@@ -470,55 +467,7 @@ class Aopy_Consent {
 	 *                this file's header, job 3, and its one cart exception).
 	 */
 	public static function sync( $aid ) {
-		self::maybe_deliver_withdrawal( $aid );
+		Aopy_Consent_Withdrawal::observe( $aid );
 		return self::state();
-	}
-
-	/**
-	 * Records the grant, or delivers the refusal that followed one.
-	 *
-	 * @param string|null $aid
-	 */
-	private static function maybe_deliver_withdrawal( $aid ) {
-		if ( ! function_exists( 'WC' ) || ! WC()->session ) {
-			// No session store -- no transition can be observed, and nothing
-			// here may invent one.
-			return;
-		}
-
-		if ( self::is_tracking_allowed() ) {
-			WC()->session->set( self::SESSION_GRANTED_KEY, 'yes' );
-			// A re-grant RE-ARMS the withdrawal (audit F03): grant -> deny ->
-			// grant -> deny is two refusals, and the second must be delivered
-			// too. The latch below only protects against re-sending the SAME
-			// refusal on every request of a still-refused session.
-			WC()->session->set( self::SESSION_WITHDRAWN_KEY, 'no' );
-			return;
-		}
-
-		if ( 'yes' === WC()->session->get( self::SESSION_WITHDRAWN_KEY ) ) {
-			return; // Already delivered.
-		}
-		if ( 'yes' !== WC()->session->get( self::SESSION_GRANTED_KEY ) ) {
-			return; // Never granted in this session -- nothing to withdraw.
-		}
-		if ( self::STATE_DENIED !== self::choice( 'statistics' ) ) {
-			return; // Unknown is no refusal: the grant stays armed for a later deny.
-		}
-		if ( ! $aid ) {
-			// A real refusal with no visitor to file it under. state() still
-			// reports it as denied off the stored deny; there is simply no
-			// request that could carry it.
-			return;
-		}
-
-		// Set BEFORE the send: a transport failure must not turn into one
-		// outbound request per add-to-cart for the rest of the session.
-		WC()->session->set( self::SESSION_WITHDRAWN_KEY, 'yes' );
-		WC()->session->set( self::SESSION_GRANTED_KEY, 'no' );
-
-		// Queued: sync() runs on every storefront page load and add-to-cart.
-		// The purposes are read now, in the shopper's request.
-		Aopy_Send_Queue::consent_denied( $aid );
 	}
 }

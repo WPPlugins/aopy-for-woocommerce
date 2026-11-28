@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.14.1
+Stable tag: 1.15.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,9 +50,13 @@ This plugin is an interface to **Aopy**, a third-party marketing service at [aop
 
 **Popups:** the on-site tracker asks Aopy which of your popups are active, identified only by your own public tracking key. When a shopper fills one in, what they typed -- their email address, and a phone number or name if your popup asks for one -- is sent to Aopy as a sign-up. Nothing is sent for a popup a shopper only sees and closes, beyond the anonymous count that tells you how often it was shown.
 
+**Data sent to Aopy when a shopper signs up in the WoodMart theme's own price tracker** (only when you turn this on for your Price Alert flow in Aopy, and only for a sign-up WoodMart accepted): the email address they typed (or, when they are logged in, their account email address), the product ID and the variation ID they chose, the desired price they entered, the language of the confirmation email, and the address of the page they signed up on. Aopy then emails them to confirm before any price alert is sent.
+
 **Data sent to Aopy when a shopper ticks the checkout opt-in box:** their email address, name and phone number as entered on the order, together with the order number and your store address, recorded as the source of their consent.
 
-**Data sent about your installation, daily and after each plugin update:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, your store's currency, time zone and site title, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in is enabled, whether this plugin can create discount codes for Aopy or send it your products and reviews, and when this plugin last successfully reached Aopy; when Aopy reads your store through this plugin, also how many approved product reviews your store has. This describes the software and your store's settings, never your shoppers.
+**Data sent to Aopy when a shopper ticks the order sharing box (Romanian and English checkouts, only after you switch it on in Aopy):** with that paid order, the exact sentence they agreed to, its version and language, the time they ticked it, and the shop name and privacy page address it named. Nothing from their device is added, and their cookie answer is not changed. Their order emails and order page then carry a link to withdraw.
+
+**Data sent about your installation, daily and after each plugin update:** the versions of this plugin, WooCommerce, WordPress and PHP, your site address, your store's currency, time zone and site title, whether High-Performance Order Storage is on, whether a consent plugin is present, whether the checkout opt-in and the order sharing box are enabled, your privacy page address, whether this plugin can create discount codes for Aopy or send it your products and reviews, and when this plugin last successfully reached Aopy; when Aopy reads your store through this plugin, also how many approved product reviews your store has. This describes the software and your store's settings, never your shoppers.
 
 **Discount codes:** once your store is connected, the plugin asks Aopy about every 15 minutes (every 30 seconds while codes are waiting) whether there are discount codes to create for your campaigns or automations. These requests carry only your REST key and a signature. When Aopy answers with codes, the plugin creates them as WooCommerce coupons with exactly the limits Aopy sent (discount, expiry date, one use per code, minimum order), then tells Aopy which codes were created, which were refused and which it did not get to. Nothing is downloaded and run: Aopy can only ask for coupons.
 
@@ -113,6 +117,31 @@ Uninstalling deletes the plugin's own settings from your WordPress database, inc
 3. When Aopy rejects orders: the reason in plain words, how many items wait, and the button that sends them again.
 
 == Changelog ==
+
+= 1.15.5 =
+* Fix: when a Google ad click arrives with both a gclid and a gbraid, the order now carries the gclid, so Google Ads can credit the sale. A stronger Google click id (gclid, then gbraid, then wbraid) is kept over a weaker one from the same period; an id older than 90 days or with no time is used only when nothing fresher exists, and between two of the same kind the most recent wins.
+
+= 1.15.4 =
+* New: an "Automatic updates" row in the Aopy settings page turns automatic updates of this plugin on or off with one click.
+* Fix: a switch you turn on in Aopy (theme price tracker, price drop alert, back in stock) now reaches your store within about 15 minutes instead of up to a day.
+
+= 1.15.3 =
+* Privacy: the Aopy visitor cookie lasts at most 13 months (395 days) from the visitor's first visit, and the plugin sets it only for a visitor the Aopy script already counts.
+
+= 1.15.2 =
+* Fix: a shopper's cookie answer counts as a yes only when the shopper chose it in your cookie banner. A WP Consent API "yes" with no stored choice now counts as not answered.
+* Fix: the checkout email opt-in no longer counts as consent to tracking. Aopy receives the shopper's own cookie answer with it.
+* New: every consent answer sent to Aopy carries what the plugin read to reach it (the banner's answers, never its visitor id), and the checkout's own answer names its order.
+
+= 1.15.1 =
+* New: you can change the checkout opt-in wording from Aopy, next to its on/off switch; your store picks it up at its next check-in.
+* Fix: a long opt-in wording is cut at 200 characters, never in the middle of a letter.
+
+= 1.15.0 =
+* New: WoodMart price tracker sign-ups can be sent to Aopy price alerts, with the shopper's desired price, when the store turns it on in Aopy.
+* Changed: cart and checkout activity reaches Aopy only when the shopper's cookie choice allows it. A shopper who refuses sends nothing more, and that refusal reaches Aopy for the same visitor, retried until Aopy receives it.
+* Fix: the checkout opt-in wording can no longer be an email address (browser autofill from the settings page); a stored email falls back to the default sentence. The checkout opt-in box is now off by default on new installs; stores already connected keep it on.
+* New: the checkout opt-in box can be turned on or off from the store page in Aopy; the plugin applies the change at its next check-in.
 
 = 1.14.1 =
 * Fix: the checkout opt-in box never shows an email address as its text, and a browser can no longer fill a login email into the opt-in wording field.

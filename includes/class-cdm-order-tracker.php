@@ -184,6 +184,13 @@ class Aopy_Order_Tracker {
 			return;
 		}
 
+		// R1-868: identify and startedCheckout go only where Aopy would keep
+		// them (Aopy_Send_Gate). The consent snapshot above and the paid order
+		// (track_order) are never gated.
+		if ( ! Aopy_Send_Gate::may_send( $consent ) ) {
+			return;
+		}
+
 		// THIS is what makes abandoned-cart/checkout automations work at all.
 		// Aopy's abandoned-cart detector requires contact_id IS NOT NULL; the
 		// cart tracker deliberately sends anonymously (no email exists yet
@@ -198,6 +205,8 @@ class Aopy_Order_Tracker {
 		// and flushed at once rather than at shutdown: a cash-on-delivery or
 		// on-site card payment queues the ORDER later in this same request,
 		// and a checkout arriving after its own purchase reads as abandoned.
+		// Both name this order in their evidence (1.15.2, R1-875 N1).
+		$order_id = (string) $order->get_id();
 		Aopy_Send_Queue::flush();
 		Aopy_Send_Queue::identify(
 			$aid,
@@ -212,7 +221,8 @@ class Aopy_Order_Tracker {
 					return is_string( $v ) && '' !== $v;
 				}
 			),
-			$consent
+			$consent,
+			$order_id
 		);
 
 		Aopy_Send_Queue::track(
@@ -231,7 +241,8 @@ class Aopy_Order_Tracker {
 					),
 				),
 			),
-			$consent
+			$consent,
+			$order_id
 		);
 		Aopy_Send_Queue::flush();
 	}

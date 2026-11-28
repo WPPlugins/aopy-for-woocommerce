@@ -109,6 +109,15 @@ $aopy_options = array(
 	// Checkout opt-in (class-cdm-optin.php).
 	'aopy_checkout_optin_enabled',
 	'aopy_checkout_optin_label',
+	'aopy_checkout_optin_remote_rev',
+	'aopy_checkout_optin_local_saved_at',
+	'aopy_checkout_optin_label_saved_at',
+	// Ad-sharing checkout box: switch, shop name, privacy page, last Aopy ask, WordPress "off" time (class-cdm-ad-share.php).
+	'aopy_ad_share_enabled',
+	'aopy_ad_share_shop',
+	'aopy_ad_share_privacy_url',
+	'aopy_ad_share_remote_rev',
+	'aopy_ad_share_local_off_at',
 	// Send diagnostics (class-cdm-api-client.php).
 	'aopy_last_send_ok_at',
 	'aopy_last_send_error',
@@ -122,6 +131,7 @@ $aopy_options = array(
 	'aopy_public_key',
 	'aopy_consent_mode',
 	'aopy_consent_mode_at',
+	'aopy_consent_refused_at',
 	'aopy_app_base_url',
 	'aopy_integration_linked',
 	'aopy_last_heartbeat_at',
@@ -133,10 +143,16 @@ $aopy_options = array(
 	'aopy_price_drop_active',
 	'aopy_back_in_stock_active',
 	'aopy_store_block_off_until',
+	// Order-rail consent evidence switched off for a day after a 400 (class-cdm-consent-evidence.php, 1.15.2).
+	'aopy_consent_evidence_off_until',
+	// WoodMart price tracker forwarding switch (class-cdm-theme-price-tracker.php, 1.15.0).
+	'aopy_theme_price_tracker_active',
 	// Coupon commands: poll backoff, recent verdicts, run lock (class-cdm-commands.php).
 	'aopy_cmd_backoff',
 	'aopy_cmd_done',
 	'aopy_cmd_lock',
+	// Last refresh heartbeat a poll answer asked for (class-cdm-commands-poller.php, 1.15.4).
+	'aopy_poll_refresh_at',
 	// Catalogue push: Aopy's contract version, the pass in flight, its lock,
 	// the last complete pass and the next due time (class-cdm-catalogue.php).
 	'aopy_cat_push',
@@ -165,8 +181,23 @@ $aopy_options = array(
 	'aopy_push_sw_rules_version',
 );
 
+// Transients the plugin writes (class-cdm-theme-price-tracker.php, 1.15.0): the
+// hourly forwarding count and the once-a-day log gates. They expire on their
+// own, but a removed plugin leaves nothing behind.
+$aopy_transients = array(
+	'aopy_theme_pt_hour',
+	'aopy_theme_pt_log_error',
+	'aopy_theme_pt_log_buffer',
+	'aopy_theme_pt_log_answer',
+	'aopy_theme_pt_log_tracking_off',
+	'aopy_theme_pt_log_throttle',
+);
+
 foreach ( $aopy_options as $aopy_option ) {
 	delete_option( $aopy_option );
+}
+foreach ( $aopy_transients as $aopy_transient ) {
+	delete_transient( $aopy_transient );
 }
 
 // Multisite: options are per-site, so a network-wide delete must clear each
@@ -184,6 +215,9 @@ if ( is_multisite() ) {
 		switch_to_blog( $aopy_site_id );
 		foreach ( $aopy_options as $aopy_option ) {
 			delete_option( $aopy_option );
+		}
+		foreach ( $aopy_transients as $aopy_transient ) {
+			delete_transient( $aopy_transient );
 		}
 		restore_current_blog();
 	}

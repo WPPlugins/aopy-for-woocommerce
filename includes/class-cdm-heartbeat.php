@@ -96,6 +96,9 @@ class Aopy_Heartbeat {
 	/** 1.13.0: '1'/'0' whether Aopy has an active Back in Stock automation for this store (absent = no button). */
 	const OPTION_BACK_IN_STOCK_ACTIVE = 'aopy_back_in_stock_active';
 
+	/** 1.15.0: '1'/'0' whether Aopy's Price Alert flow takes WoodMart price-tracker sign-ups (absent = off). */
+	const OPTION_THEME_PRICE_TRACKER_ACTIVE = 'aopy_theme_price_tracker_active';
+
 	public static function init() {
 		add_action( self::HOOK, array( __CLASS__, 'send' ) );
 
@@ -253,6 +256,8 @@ class Aopy_Heartbeat {
 			'checkout_optin_enabled' => Aopy_Optin::is_enabled(),
 			'last_send_ok_at'        => Aopy_Api_Client::last_send_ok_at(),
 		);
+		// 1.15.0: the last Aopy rev handled; 1.15.1: the opt-in wording in use; R1-884: the ad-sharing box's switch, rev and privacy page.
+		$body = array_merge( $body, Aopy_Optin_Remote::body_fields(), class_exists( 'Aopy_Ad_Share_Remote' ) ? Aopy_Ad_Share_Remote::body_fields() : array() );
 		$off_until = (int) get_option( self::OPTION_STORE_OFF_UNTIL, 0 );
 		if ( $off_until <= time() ) {
 			$body['store'] = self::store_block();
@@ -297,6 +302,10 @@ class Aopy_Heartbeat {
 		$data_path = ( isset( $parsed['data_path'] ) && in_array( $parsed['data_path'], array( 'plugin', 'rest' ), true ) ) ? $parsed['data_path'] : '';
 		self::store_if_changed( self::OPTION_DATA_PATH, $data_path );
 
+		// 1.15.0: `checkout_optin_request` rides every answer until Aopy sees it handled; R1-884: so does `ad_share_request`.
+		Aopy_Optin_Remote::on_answer( $parsed, self::HOOK, self::GROUP );
+		class_exists( 'Aopy_Ad_Share_Remote' ) && Aopy_Ad_Share_Remote::on_answer( $parsed, self::HOOK, self::GROUP );
+
 		// 1.10.0: `catalogue_push` (absent = off) starts or stops the catalogue push.
 		if ( class_exists( 'Aopy_Catalogue' ) ) {
 			Aopy_Catalogue::apply_server_answer( $parsed );
@@ -316,6 +325,12 @@ class Aopy_Heartbeat {
 		// Stock button. Absent = an Aopy that does not say: the stored value stays.
 		if ( isset( $parsed['back_in_stock_active'] ) && is_bool( $parsed['back_in_stock_active'] ) ) {
 			self::store_if_changed( self::OPTION_BACK_IN_STOCK_ACTIVE, $parsed['back_in_stock_active'] ? '1' : '0' );
+		}
+
+		// 1.15.0: `theme_price_tracker_active` (a boolean) starts or stops forwarding
+		// WoodMart price-tracker sign-ups. Absent = an Aopy that does not say: the stored value stays.
+		if ( isset( $parsed['theme_price_tracker_active'] ) && is_bool( $parsed['theme_price_tracker_active'] ) ) {
+			self::store_if_changed( self::OPTION_THEME_PRICE_TRACKER_ACTIVE, $parsed['theme_price_tracker_active'] ? '1' : '0' );
 		}
 
 		// A linked store keeps its command poll alive (a no-op when one is queued).

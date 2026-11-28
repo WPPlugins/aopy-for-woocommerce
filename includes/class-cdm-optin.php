@@ -88,6 +88,13 @@ class Aopy_Optin {
 	const CONSENT_SOURCE = 'woocommerce_checkout_optin';
 
 	public static function init() {
+		// Here, on plugins_loaded, and not on admin_init: the one-click connect
+		// writes the REST key in a REST request, which never fires admin_init, so
+		// an admin-only check would take a store connected after this version
+		// for one set up before it.
+		self::ensure_install_default();
+		Aopy_Optin_Remote::init();
+
 		// Classic checkout: render, then capture into the order being built.
 		add_action( 'woocommerce_review_order_before_submit', array( __CLASS__, 'render_classic_checkbox' ) );
 		add_action( 'woocommerce_checkout_create_order', array( __CLASS__, 'capture_classic_value' ), 20, 2 );
@@ -97,9 +104,46 @@ class Aopy_Optin {
 		add_action( 'woocommerce_init', array( __CLASS__, 'register_block_field' ) );
 	}
 
-	/** @return bool Whether the merchant has the checkbox switched on. */
+	/** @return bool Whether the merchant has the checkbox switched on. Off unless chosen. */
 	public static function is_enabled() {
-		return (bool) get_option( self::OPTION_ENABLED, true );
+		return (bool) get_option( self::OPTION_ENABLED, false );
+	}
+
+	/** 1.15.0: the rev of the last switch change asked from Aopy that this store handled. */
+	const OPTION_REMOTE_REV = 'aopy_checkout_optin_remote_rev';
+
+	/** 1.15.0: when the merchant last flipped the switch on the WordPress settings page (unix seconds). */
+	const OPTION_LOCAL_SAVED_AT = 'aopy_checkout_optin_local_saved_at';
+
+	/** True while apply_remote_request() writes an option, so neither the settings sanitize nor the wording hook stamps it as a WP save. */
+	public static $applying_remote = false;
+
+	/**
+	 * 1.15.0: a change asked in Aopy, {enabled, rev, age_s} and since 1.15.1 an optional
+	 * label, in every heartbeat response until this store reports it. Applied once per rev,
+	 * never over a change saved here after it. See Aopy_Optin_Remote::apply().
+	 *
+	 * @param mixed    $req The response's checkout_optin_request.
+	 * @param int|null $now Unix seconds; null = time().
+	 * @return string applied | unchanged | stale | local_newer | invalid
+	 */
+	public static function apply_remote_request( $req, $now = null ) {
+		return Aopy_Optin_Remote::apply( $req, $now );
+	}
+
+	/**
+	 * Stores the switch once, on the first request this version runs: on for a
+	 * store already connected before it (the checkbox showed there by default,
+	 * so it keeps showing), off for a new install. Storing both answers is what
+	 * keeps a new install off after it connects. A saved choice is never
+	 * touched. Costs one autoloaded get_option per request after that.
+	 */
+	public static function ensure_install_default() {
+		if ( null !== get_option( self::OPTION_ENABLED, null ) ) {
+			return;
+		}
+		$configured = '' !== trim( (string) get_option( 'aopy_rest_key', '' ) );
+		add_option( self::OPTION_ENABLED, $configured ? '1' : '0' );
 	}
 
 	/**
@@ -350,7 +394,10 @@ class Aopy_Optin {
 			'store_url'      => home_url(),
 		);
 
-		$result = Aopy_Api_Client::identify( $aid, $email, $extra, Aopy_Consent::STATE_GRANTED );
+		// R1-874 (1.15.2): an email opt-in is consent to emails, not to tracking.
+		// The identify states the tracking answer frozen at checkout (this runs
+		// after payment, with no shopper), never a grant of its own.
+		$result = Aopy_Api_Client::deliver( '/api/track/identify', Aopy_Api_Bodies::order_identify_body( $aid, $email, $extra, $order ) );
 
 		if ( Aopy_Api_Client::send_rejected( $result ) ) {
 			// Aopy's final answer: recorded, never marked sent, not retried.

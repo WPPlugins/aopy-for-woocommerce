@@ -9,7 +9,7 @@
  * and a withdrawal is exempt from the storefront queue's 500-job cap because
  * honouring it is a legal duty. So withdrawals are bounded here, on their own:
  * none on an install with no key (there is no Aopy to tell), one pending per
- * visitor, and at most MAX_JOBS stored, with one log line per request past
+ * visitor (a newer refusal restates it, Aopy_Send_Queue::consent_denied), and at most MAX_JOBS stored, with one log line per request past
  * that.
  *
  * THE CEILING COUNTS THE TABLE, NEVER THE INDEX: a withdrawal's job id starts
@@ -187,6 +187,116 @@ class Aopy_Consent_Queue {
 			unset( $index[ $job ] );
 			update_option( Aopy_Send_Queue::INDEX_OPTION, $index, false );
 		}
+	}
+
+	/**
+	 * Unix time this visitor's withdrawal was queued, while it is still stored
+	 * (not delivered with a 2xx, not given up by the retry bound); else null.
+	 *
+	 * @param string $aid
+	 * @return int|null
+	 */
+	public static function pending_since( $aid ) {
+		$job = self::pending_job( $aid );
+		if ( null === $job ) {
+			return null;
+		}
+		$item = get_option( Aopy_Send_Queue::OPTION_PREFIX . $job, null );
+		return ( is_array( $item ) && isset( $item['created'] ) ) ? (int) $item['created'] : 0;
+	}
+
+	/**
+	 * Security review 3: a refusal for a visitor whose older withdrawal is
+	 * still waiting restates that one (new event id and time, a fresh 30
+	 * days), never folds into it: a grant may have reached Aopy since, and only
+	 * a refusal stated after it wins. Still one job and one action.
+	 *
+	 * @param string $aid
+	 * @return bool Whether a waiting withdrawal was restated.
+	 */
+	public static function restate( $aid ) {
+		$job = self::pending_job( $aid );
+		if ( null === $job ) {
+			return false;
+		}
+		$name = Aopy_Send_Queue::OPTION_PREFIX . $job;
+		$item = get_option( $name, null );
+		$body = Aopy_Api_Bodies::consent_denied_body( $aid );
+		foreach ( $body['events'] as $i => $event ) {
+			$body['events'][ $i ]['eid'] = Aopy_Send_Queue::new_event_id();
+		}
+		$item['body']    = $body;
+		$item['created'] = time();
+		update_option( $name, $item, false );
+		$index = self::index();
+		if ( isset( $index[ $job ] ) ) {
+			$index[ $job ]['t'] = $item['created']; // The 30-day prune reads it.
+			update_option( Aopy_Send_Queue::INDEX_OPTION, $index, false );
+		}
+		return true;
+	}
+
+	/**
+	 * @param string $aid
+	 * @return string|null The job id of this visitor's stored withdrawal.
+	 */
+	public static function pending_job( $aid ) {
+		$aid_key = md5( (string) $aid );
+		foreach ( self::index() as $job => $entry ) {
+			if ( ! empty( $entry['c'] ) && isset( $entry['a'] ) && $aid_key === $entry['a']
+				&& null !== get_option( Aopy_Send_Queue::OPTION_PREFIX . $job, null ) ) {
+				return (string) $job;
+			}
+		}
+		return null;
+	}
+
+	/** @param string $aid */
+	public static function is_pending( $aid ) {
+		return null !== self::pending_since( $aid );
+	}
+
+	/**
+	 * Security review 1: drops every queued visitor send (cart, checkout
+	 * identify, startedCheckout) of these visitors, on the deny that refuses
+	 * them. Withdrawals are never touched. Jobs queued before 1.15.0 carry no
+	 * visitor key in the index; their stored body names the aid.
+	 *
+	 * @param string[] $aids
+	 */
+	public static function purge_visitors( $aids ) {
+		$keys = array();
+		foreach ( (array) $aids as $aid ) {
+			if ( is_string( $aid ) && '' !== $aid ) {
+				$keys[ md5( $aid ) ] = $aid;
+			}
+		}
+		if ( ! $keys ) {
+			return;
+		}
+		$index   = self::index();
+		$changed = false;
+		foreach ( $index as $job => $entry ) {
+			if ( ! empty( $entry['c'] ) ) {
+				continue;
+			}
+			if ( isset( $entry['v'] ) ) {
+				$hit = isset( $keys[ $entry['v'] ] );
+			} else {
+				$item = get_option( Aopy_Send_Queue::OPTION_PREFIX . $job, null );
+				$hit  = is_array( $item ) && isset( $item['path'], $item['body']['aid'] ) && in_array( $item['path'], Aopy_Send_Gate::VISITOR_PATHS, true )
+					&& in_array( $item['body']['aid'], $keys, true );
+			}
+			if ( $hit ) {
+				delete_option( Aopy_Send_Queue::OPTION_PREFIX . $job );
+				unset( $index[ $job ] );
+				$changed = true;
+			}
+		}
+		if ( $changed ) {
+			update_option( Aopy_Send_Queue::INDEX_OPTION, $index, false );
+		}
+		Aopy_Send_Queue::forget_buffered( array_values( $keys ) );
 	}
 
 	/** Test seam: forgets this request's flags. */

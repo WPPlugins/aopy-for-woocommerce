@@ -29,17 +29,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Aopy_Cart_Tracker {
 
 	/**
-	 * Unix time of the last SUCCESSFUL heartbeat that stated the consent mode,
-	 * written by Aopy_Heartbeat (not aopy_last_heartbeat_at, which is stamped on
-	 * failure too). Absent until the first such heartbeat after the 1.10.1
-	 * update: server_drops_it() never skips before it.
-	 */
-	const OPTION_CONSENT_MODE_AT = 'aopy_consent_mode_at';
-
-	/** The daily heartbeat plus 2 h of scheduler slack. */
-	const MODE_FRESH_SECONDS = 93600;
-
-	/**
 	 * Quantity increases seen in this request, by cart item key, waiting for
 	 * `shutdown`. WC_Cart::add_to_cart() on an item ALREADY in the cart calls
 	 * set_quantity() -- which fires woocommerce_after_cart_item_quantity_update
@@ -206,19 +195,13 @@ class Aopy_Cart_Tracker {
 		$aid = Aopy_Attribution::session_aid();
 
 		// sync(), not the bare predicate: a refusal that FOLLOWS a grant is
-		// delivered to Aopy here rather than merely returning.
-		//
-		// NOT A GATE ANY MORE (1.3.0). This used to drop the event whenever the
-		// answer was anything but a grant, which on a store with no
-		// consent-management plugin meant every cart_add ever, forever -- and a
-		// cart_add is the ONE signal an abandoned-cart automation conditions on,
-		// so the whole feature was dark on the majority of installs. The event
-		// is now sent with the shopper's real answer in the envelope, and
-		// Aopy's per-organization consent mode decides whether it is stored.
-		// The one exception is server_drops_it() below.
+		// delivered to Aopy here (Aopy_Consent_Withdrawal), so it runs before
+		// the gate. R1-868: the event itself is queued only when Aopy would keep
+		// it (Aopy_Send_Gate): a grant in every mode, an unanswered banner only
+		// on a legitimate store, a refusal never.
 		$consent = Aopy_Consent::sync( $aid );
 
-		if ( self::server_drops_it( $consent ) ) {
+		if ( ! Aopy_Send_Gate::may_send( $consent ) ) {
 			return;
 		}
 
@@ -267,36 +250,6 @@ class Aopy_Cart_Tracker {
 			),
 			$consent
 		);
-	}
-
-	/**
-	 * R1-12: whether Aopy is certain to drop this cart event unread. Its strict
-	 * mode stores only `granted` (src/lib/tracking/consent.ts:515-522) and
-	 * records nothing for `unknown`, and with no consent source this plugin can
-	 * read (Aopy_Consent::consent_source() 'none') it can only ever say
-	 * `unknown`. Queuing it anyway cost the store about 11 queries and 3 writes
-	 * per cart action, plus a job and a POST.
-	 *
-	 * Any doubt sends, as before: a readable source (the WP Consent API, or
-	 * Complianz, CookieYes or Cookiebot read directly, R1-730: a banner may still grant),
-	 * a `denied` (the server records it), or a mode that is not a strict one
-	 * Aopy confirmed to a linked store in a successful heartbeat within
-	 * MODE_FRESH_SECONDS. A merchant who leaves strict therefore loses cart
-	 * events for at most that long, and never while heartbeats fail. Cart
-	 * events only: checkout and orders go through Aopy_Order_Tracker untouched.
-	 *
-	 * @param string $consent What Aopy_Consent::sync() answered.
-	 * @return bool
-	 */
-	private static function server_drops_it( $consent ) {
-		if ( Aopy_Consent::STATE_UNKNOWN !== $consent || 'none' !== Aopy_Consent::consent_source() ) {
-			return false;
-		}
-		if ( 'strict' !== Aopy_Heartbeat::consent_mode() || ! Aopy_Heartbeat::is_linked() ) {
-			return false;
-		}
-		$age = time() - (int) get_option( self::OPTION_CONSENT_MODE_AT, 0 );
-		return $age >= 0 && $age <= self::MODE_FRESH_SECONDS;
 	}
 
 	/** Test seam: forgets this request's pending increases. */

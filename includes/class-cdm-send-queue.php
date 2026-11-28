@@ -92,6 +92,9 @@ class Aopy_Send_Queue {
 	/** Stored consent withdrawals at most, which cap() never evicts (Aopy_Consent_Queue). */
 	const MAX_CONSENT_JOBS = Aopy_Consent_Queue::MAX_JOBS;
 
+	/** 1.15.0: WoodMart price-tracker sign-ups (Aopy_Theme_Price_Tracker). */
+	const PRICE_ALERT_PATH = '/api/track/plugin-price-alert';
+
 	/** @var array envelope hash => { body, events } for this request. */
 	private static $buffer = array();
 
@@ -108,18 +111,34 @@ class Aopy_Send_Queue {
 	}
 
 	/**
+	 * 1.15.0: queues a WoodMart price-tracker sign-up (Aopy_Theme_Price_Tracker)
+	 * for /api/track/plugin-price-alert, built in the shopper's request.
+	 *
+	 * @param array $body
+	 */
+	public static function price_alert( $body ) {
+		if ( ! self::available() ) {
+			self::log_unavailable( self::PRICE_ALERT_PATH );
+			return;
+		}
+		self::enqueue( self::PRICE_ALERT_PATH, $body );
+	}
+
+	/**
 	 * Queues events for /api/track. Same arguments as the inline track() of
 	 * 1.6.0; the body is built now, in the shopper's request.
 	 *
 	 * @param string $aid     Visitor id.
 	 * @param array  $events  { event, properties[, eid, timestamp] } wire events.
 	 * @param string $consent granted|denied|unknown.
+	 * @param string|null $order_id The order whose checkout sends them (R1-875 N1), else null.
 	 */
-	public static function track( $aid, $events, $consent ) {
+	public static function track( $aid, $events, $consent, $order_id = null ) {
 		if ( ! self::available() ) {
 			self::log_unavailable( '/api/track' );
 			return;
 		}
+		Aopy_Consent_Withdrawal::note_sent( $aid, $consent );
 
 		$now_ms = self::now_ms();
 		foreach ( $events as $i => $event ) {
@@ -131,7 +150,7 @@ class Aopy_Send_Queue {
 			}
 		}
 
-		$envelope = Aopy_Api_Bodies::track_body( $aid, array(), $consent );
+		$envelope = Aopy_Api_Bodies::track_body( $aid, array(), $consent, $order_id );
 		$key      = md5( (string) wp_json_encode( $envelope ) );
 		if ( ! isset( self::$buffer[ $key ] ) ) {
 			self::$buffer[ $key ] = array(
@@ -156,13 +175,15 @@ class Aopy_Send_Queue {
 	 * @param string $email
 	 * @param array  $extra
 	 * @param string $consent
+	 * @param string|null $order_id The order whose checkout sends it (R1-875 N1), else null.
 	 */
-	public static function identify( $aid, $email, $extra, $consent ) {
+	public static function identify( $aid, $email, $extra, $consent, $order_id = null ) {
 		if ( ! self::available() ) {
 			self::log_unavailable( '/api/track/identify' );
 			return;
 		}
-		self::enqueue( '/api/track/identify', Aopy_Api_Bodies::identify_body( $aid, $email, $extra, $consent ) );
+		Aopy_Consent_Withdrawal::note_sent( $aid, $consent );
+		self::enqueue( '/api/track/identify', Aopy_Api_Bodies::identify_body( $aid, $email, $extra, $consent, $order_id ) );
 	}
 
 	/**
@@ -171,22 +192,27 @@ class Aopy_Send_Queue {
 	 * into a batch that states anything else.
 	 *
 	 * @param string $aid
+	 * @return bool Whether it was queued (false: no Action Scheduler, no key, or the ceiling).
 	 */
 	public static function consent_denied( $aid ) {
 		if ( ! self::available() ) {
 			self::log_unavailable( '/api/track' );
-			return;
+			return false;
 		}
-		// Bounded (review M1): no key, already pending, or the ceiling.
+		// Security review 3: an older waiting withdrawal is restated, never folded into.
+		if ( Aopy_Consent_Queue::restate( $aid ) ) {
+			return true;
+		}
+		// Bounded (review M1): no key, or the ceiling (logged there).
 		$aid_key = Aopy_Consent_Queue::admit( $aid );
 		if ( null === $aid_key ) {
-			return;
+			return false;
 		}
 		$body = Aopy_Api_Bodies::consent_denied_body( $aid );
 		foreach ( $body['events'] as $i => $event ) {
 			$body['events'][ $i ]['eid'] = self::new_event_id();
 		}
-		self::enqueue( '/api/track', $body, $aid_key );
+		return self::enqueue( '/api/track', $body, $aid_key );
 	}
 
 	/**
@@ -237,13 +263,31 @@ class Aopy_Send_Queue {
 				self::reschedule( $job, $name, $item, self::CONSENT_RETRY_SECONDS );
 				return;
 			}
+			// A dropped price-tracker sign-up is a shopper's own request: its loss is logged, never silent.
+			if ( self::PRICE_ALERT_PATH === $item['path'] ) {
+				Aopy_Api_Client::log_failure( self::PRICE_ALERT_PATH, 'price tracker sign-up ' . $job . ' not sent: Aopy tracking is off or the plugin is not connected' );
+			}
+			self::drop( $job, $name );
+			return;
+		}
+
+		// Security review 1: consent is re-checked when the job is sent, not only
+		// when it was queued (a refused mode or a newer withdrawal drops it).
+		if ( ! $consent && ! Aopy_Send_Gate::still_allowed( (string) $item['path'], $item['body'], (int) $item['created'] ) ) {
 			self::drop( $job, $name );
 			return;
 		}
 
 		$result = Aopy_Api_Client::deliver( (string) $item['path'], $item['body'] );
 
-		if ( Aopy_Api_Client::send_failed( $result ) ) {
+		// WITHDRAWAL RETRY BOUND (R1-869): the first send, then the 5 ladder
+		// retries of Aopy_Retry::BACKOFF_SECONDS (5 min, 15 min, 1 h, 6 h, 24 h),
+		// then one try a day (CONSENT_RETRY_SECONDS) until CONSENT_KEEP_SECONDS
+		// (30 days) after it was queued: 35 tries, the last about 30 d 7 h after
+		// it was queued (6 by 31 h, then 29 daily), longer gaps
+		// only when Aopy asks (Retry-After). Dropped only after a 2xx or that
+		// bound: a `final` 4xx keeps a withdrawal on the ladder too.
+		if ( Aopy_Api_Client::send_failed( $result ) || ( $consent && Aopy_Api_Client::send_rejected( $result ) ) ) {
 			$attempt = ( isset( $item['attempt'] ) ? (int) $item['attempt'] : 0 ) + 1;
 			if ( $attempt <= count( Aopy_Retry::BACKOFF_SECONDS ) ) {
 				$delay = Aopy_Retry::BACKOFF_SECONDS[ $attempt - 1 ];
@@ -262,6 +306,7 @@ class Aopy_Send_Queue {
 
 		// Delivered, or rejected with Aopy's `final` (post() already recorded
 		// the rejection on the settings screen). Neither is retried.
+		Aopy_Send_Gate::observe_answer( (string) $item['path'], $item['body'], $result );
 		self::drop( $job, $name );
 	}
 
@@ -278,6 +323,7 @@ class Aopy_Send_Queue {
 	 * @param string $path
 	 * @param array  $body
 	 * @param string $consent_aid For a consent withdrawal, md5 of its aid (the dedup key); '' otherwise.
+	 * @return bool Whether the job is stored and scheduled.
 	 */
 	private static function enqueue( $path, $body, $consent_aid = '' ) {
 		$consent = '' !== $consent_aid;
@@ -291,7 +337,7 @@ class Aopy_Send_Queue {
 		);
 		if ( ! add_option( self::OPTION_PREFIX . $job, $item, '', 'no' ) ) {
 			Aopy_Api_Client::log_failure( $path, 'could not store a queued send' );
-			return;
+			return false;
 		}
 		$index         = self::index();
 		$index[ $job ] = array(
@@ -301,14 +347,17 @@ class Aopy_Send_Queue {
 		if ( $consent ) {
 			$index[ $job ]['a'] = $consent_aid;
 			$index[ $job ]['t'] = $item['created'];
+		} elseif ( in_array( $path, Aopy_Send_Gate::VISITOR_PATHS, true ) && isset( $body['aid'] ) && is_string( $body['aid'] ) ) {
+			$index[ $job ]['v'] = md5( $body['aid'] ); // The visitor, so a deny can purge it.
 		}
 		$index = self::cap( $index );
 		update_option( self::INDEX_OPTION, $index, false );
 		if ( ! isset( $index[ $job ] ) ) {
-			return; // The cap dropped this job itself: nothing left to send.
+			return false; // The cap dropped this job itself: nothing left to send.
 		}
 		// POSITIONAL args, matching run( $job ) -- see Aopy_Retry (I12).
 		as_enqueue_async_action( self::HOOK, array( $job ), self::GROUP );
+		return true;
 	}
 
 	/**
@@ -367,13 +416,22 @@ class Aopy_Send_Queue {
 
 	/**
 	 * @param array $item
-	 * @return bool A consent withdrawal (flagged since 1.11.0, or recognised by its body when queued earlier).
+	 * @return bool A consent withdrawal: flagged since 1.11.0, or queued earlier with a body of only
+	 *              consent_update events. A 1.14 cart job stating c=denied is NOT one (TRACKING A F1).
 	 */
 	private static function holds_consent( $item ) {
 		if ( ! empty( $item['consent'] ) ) {
 			return true;
 		}
-		return '/api/track' === $item['path'] && isset( $item['body']['c'] ) && 'denied' === $item['body']['c'];
+		if ( '/api/track' !== $item['path'] || ! isset( $item['body']['c'] ) || 'denied' !== $item['body']['c'] || empty( $item['body']['events'] ) || ! is_array( $item['body']['events'] ) ) {
+			return false;
+		}
+		foreach ( $item['body']['events'] as $event ) {
+			if ( ! is_array( $event ) || ! isset( $event['event'] ) || 'consent_update' !== $event['event'] ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** @param array $item */
@@ -402,7 +460,7 @@ class Aopy_Send_Queue {
 	}
 
 	/** @return string An eid in the server's shape, [A-Za-z0-9:_.-]{8,64}. */
-	private static function new_event_id() {
+	public static function new_event_id() {
 		return 'wc_' . str_replace( '-', '', wp_generate_uuid4() );
 	}
 
@@ -417,6 +475,19 @@ class Aopy_Send_Queue {
 	}
 
 	/** Test seam: forgets this request's buffer. */
+	/**
+	 * Drops what this request buffered for these visitors (Aopy_Consent_Queue::purge_visitors).
+	 *
+	 * @param string[] $aids
+	 */
+	public static function forget_buffered( $aids ) {
+		foreach ( self::$buffer as $key => $group ) {
+			if ( isset( $group['body']['aid'] ) && in_array( $group['body']['aid'], $aids, true ) ) {
+				unset( self::$buffer[ $key ] );
+			}
+		}
+	}
+
 	public static function reset_for_tests() {
 		self::$buffer = array();
 		Aopy_Consent_Queue::reset_for_tests();

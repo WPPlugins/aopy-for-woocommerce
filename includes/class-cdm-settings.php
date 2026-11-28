@@ -44,6 +44,9 @@ class Aopy_Settings {
 		// not run as a side effect of saving the form.
 		add_action( 'admin_post_' . self::TEST_ACTION, array( __CLASS__, 'handle_test_event' ) );
 		add_action( 'admin_post_' . self::RESEND_ACTION, array( __CLASS__, 'handle_resend_rejected' ) );
+		if ( class_exists( 'Aopy_Auto_Update' ) ) {
+			Aopy_Auto_Update::init(); // R3-2: the "Automatic updates" click, admin-post only.
+		}
 	}
 
 	/**
@@ -127,8 +130,8 @@ class Aopy_Settings {
 			Aopy_Optin::OPTION_ENABLED,
 			array(
 				'type'              => 'boolean',
-				'sanitize_callback' => 'rest_sanitize_boolean',
-				'default'           => true,
+				'sanitize_callback' => array( __CLASS__, 'sanitize_optin_enabled' ),
+				'default'           => false,
 			)
 		);
 		register_setting(
@@ -143,9 +146,31 @@ class Aopy_Settings {
 	}
 
 	/**
+	 * 1.15.0: the opt-in switch as rest_sanitize_boolean, and when the merchant
+	 * really flips it here, the time of that flip, so a change asked earlier in
+	 * Aopy never overwrites it (Aopy_Optin::apply_remote_request()). WordPress
+	 * runs this on every update_option of the switch, including Aopy's own, so
+	 * that write is told apart by Aopy_Optin::$applying_remote.
+	 *
+	 * @param mixed    $value
+	 * @param int|null $now Unix seconds; null = time().
+	 * @return bool
+	 */
+	public static function sanitize_optin_enabled( $value, $now = null ) {
+		$enabled = (bool) rest_sanitize_boolean( $value );
+		if ( ! Aopy_Optin::$applying_remote && Aopy_Optin::is_enabled() !== $enabled ) {
+			update_option( Aopy_Optin::OPTION_LOCAL_SAVED_AT, (string) ( null === $now ? time() : (int) $now ), false );
+		}
+		return $enabled;
+	}
+
+	/**
 	 * The opt-in label is shown to every shopper at checkout AND is the
 	 * sentence the consent record refers to, so it is plain text: no markup, no
 	 * links, nothing that could turn a consent prompt into something else.
+	 *
+	 * An email address is refused: a password manager fills this field with the
+	 * saved login email, and the previous real wording (or the default) stays.
 	 *
 	 * @param mixed $value
 	 * @return string
@@ -161,7 +186,7 @@ class Aopy_Settings {
 			$previous = get_option( Aopy_Optin::OPTION_LABEL, '' );
 			return ( is_string( $previous ) && ! Aopy_Optin::looks_like_email( $previous ) ) ? $previous : '';
 		}
-		return substr( $value, 0, 200 );
+		return Aopy_Heartbeat_Store::utf16_truncate( $value, 200 );
 	}
 
 	/**

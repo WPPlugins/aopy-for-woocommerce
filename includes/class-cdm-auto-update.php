@@ -95,6 +95,26 @@ class Aopy_Auto_Update {
 		return null !== $forced ? (bool) $forced : self::is_listed();
 	}
 
+	/**
+	 * What the heartbeat reports (1.15.6, R1-1044): is_on() as a bool, or null when this site has no
+	 * switch to read. Core defines wp_is_auto_update_enabled_for_type only in wp-admin/includes/update.php,
+	 * which the storefront's wp-cron and after-order sends never load, so it is loaded here the way core's
+	 * own wp_maybe_auto_update does (that file holds function definitions only). A third-party
+	 * `auto_update_plugin` filter that throws leaves the key out; it never breaks the heartbeat. A read only.
+	 *
+	 * @return bool|null
+	 */
+	public static function reported_state() {
+		try {
+			if ( ! function_exists( 'wp_is_auto_update_enabled_for_type' ) && defined( 'ABSPATH' ) && file_exists( ABSPATH . 'wp-admin/includes/update.php' ) ) {
+				require_once ABSPATH . 'wp-admin/includes/update.php';
+			}
+			return self::supported() ? (bool) self::is_on() : null;
+		} catch ( \Throwable $e ) {
+			return null;
+		}
+	}
+
 	/** Adds or removes this plugin's basename; every other entry is kept as it was. */
 	public static function write( $on ) {
 		$list = get_option( self::OPTION, array() );

@@ -258,6 +258,11 @@ class Aopy_Heartbeat {
 		);
 		// 1.15.0: the last Aopy rev handled; 1.15.1: the opt-in wording in use; R1-884: the ad-sharing box's switch, rev and privacy page.
 		$body = array_merge( $body, Aopy_Optin_Remote::body_fields(), class_exists( 'Aopy_Ad_Share_Remote' ) ? Aopy_Ad_Share_Remote::body_fields() : array() );
+		// 1.15.6 (R1-1044): the "Automatic updates" switch as WordPress will act on it. Absent (null) where there is no switch to read (multisite, WordPress before 5.5) or a filter threw, so Aopy shows "unknown". A read only: the merchant's click is the one writer.
+		$auto_update = class_exists( 'Aopy_Auto_Update' ) ? Aopy_Auto_Update::reported_state() : null;
+		if ( null !== $auto_update ) {
+			$body['auto_update_enabled'] = $auto_update;
+		}
 		$off_until = (int) get_option( self::OPTION_STORE_OFF_UNTIL, 0 );
 		if ( $off_until <= time() ) {
 			$body['store'] = self::store_block();

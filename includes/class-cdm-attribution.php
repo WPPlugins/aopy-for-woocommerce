@@ -94,14 +94,16 @@ class Aopy_Attribution {
 	 * up as personal data transmitted to a third party.
 	 *
 	 * gbraid/wbraid are Google's iOS-privacy-era replacements for gclid; they
-	 * arrive INSTEAD of gclid, never alongside, so all three are captured.
+	 * usually arrive instead of gclid, but one landing URL can carry gclid and
+	 * gbraid together (kitpro.ro, R1-1037), so all three are captured.
 	 */
 	const CLICK_ID_PARAMS = array( 'fbclid', 'gclid', 'gbraid', 'wbraid', 'ttclid' );
 
 	/**
 	 * The three Google click ids are ALTERNATIVES for one click, and Google
-	 * rejects an upload carrying two of them. A newly captured one replaces the
-	 * others (Aopy tracking repair W4, 2026-09-07, audit F10).
+	 * rejects an upload carrying two of them, so one leaves the plugin. The
+	 * ORDER of this list is the priority, strongest first: gclid, gbraid, wbraid
+	 * (R1-1037; Aopy tracking repair W4, 2026-09-07, audit F10).
 	 */
 	const GOOGLE_CLICK_PARAMS = array( 'gclid', 'gbraid', 'wbraid' );
 

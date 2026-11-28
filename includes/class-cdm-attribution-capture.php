@@ -82,14 +82,11 @@ class Aopy_Attribution_Capture {
 					$captured[ Aopy_Attribution::CAPTURED_AT_KEY ] = array();
 				}
 				$captured[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] = (int) round( microtime( true ) * 1000 );
-				// ONE Google click per conversion: the newest replaces the rest.
-				if ( in_array( $param, Aopy_Attribution::GOOGLE_CLICK_PARAMS, true ) ) {
-					foreach ( Aopy_Attribution::GOOGLE_CLICK_PARAMS as $other ) {
-						if ( $other !== $param ) {
-							unset( $captured[ $other ], $captured[ Aopy_Attribution::CAPTURED_AT_KEY ][ $other ] );
-						}
-					}
-				}
+				// 1.15.5 (R1-1037): every Google kind is kept here, each with its
+				// own time. The one Google id that leaves the plugin is chosen when
+				// the attribution is read (merge_click_ids), gclid first. One URL
+				// can carry gclid AND gbraid; deleting the others at capture kept
+				// the gbraid and lost the gclid.
 			}
 		}
 
@@ -206,50 +203,61 @@ class Aopy_Attribution_Capture {
 
 	/**
 	 * Session click ids plus the tracker's, the newer capture winning per id,
-	 * and still ONE Google click (the newest) per conversion.
+	 * and still ONE Google click per conversion: the strongest kind present
+	 * (gclid, then gbraid, then wbraid: the order of GOOGLE_CLICK_PARAMS), never
+	 * the newest across kinds (R1-1037), unless it is aged (see below). Within
+	 * one kind the newest wins.
+	 *
+	 * The session may hold several Google kinds since 1.15.5, so the Google
+	 * choice runs on the session-only path too.
 	 *
 	 * @param array $session From the WooCommerce session (may hold _fbp/_fbc too).
 	 * @param array $cookie  From tracker_cookie_click_ids().
 	 * @return array
 	 */
 	private static function merge_click_ids( $session, $cookie ) {
-		if ( empty( $cookie ) ) {
-			return $session;
-		}
-		$merged       = $session;
-		$session_time = ( isset( $session[ Aopy_Attribution::CAPTURED_AT_KEY ] ) && is_array( $session[ Aopy_Attribution::CAPTURED_AT_KEY ] ) ) ? $session[ Aopy_Attribution::CAPTURED_AT_KEY ] : array();
-		$cookie_time  = isset( $cookie[ Aopy_Attribution::CAPTURED_AT_KEY ] ) ? $cookie[ Aopy_Attribution::CAPTURED_AT_KEY ] : array();
-		foreach ( Aopy_Attribution::CLICK_ID_PARAMS as $param ) {
-			if ( ! isset( $cookie[ $param ] ) ) {
-				continue;
-			}
-			$cookie_at  = isset( $cookie_time[ $param ] ) ? (int) $cookie_time[ $param ] : 0;
-			$session_at = isset( $session_time[ $param ] ) ? (int) $session_time[ $param ] : 0;
-			if ( isset( $session[ $param ] ) && $cookie_at <= $session_at ) {
-				continue;
-			}
-			$merged[ $param ] = $cookie[ $param ];
-			if ( $cookie_at > 0 ) {
-				$merged[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] = $cookie_at;
+		$merged = $session;
+		if ( ! empty( $cookie ) ) {
+			$session_time = ( isset( $session[ Aopy_Attribution::CAPTURED_AT_KEY ] ) && is_array( $session[ Aopy_Attribution::CAPTURED_AT_KEY ] ) ) ? $session[ Aopy_Attribution::CAPTURED_AT_KEY ] : array();
+			$cookie_time  = isset( $cookie[ Aopy_Attribution::CAPTURED_AT_KEY ] ) ? $cookie[ Aopy_Attribution::CAPTURED_AT_KEY ] : array();
+			foreach ( Aopy_Attribution::CLICK_ID_PARAMS as $param ) {
+				if ( ! isset( $cookie[ $param ] ) ) {
+					continue;
+				}
+				$cookie_at  = isset( $cookie_time[ $param ] ) ? (int) $cookie_time[ $param ] : 0;
+				$session_at = isset( $session_time[ $param ] ) ? (int) $session_time[ $param ] : 0;
+				if ( isset( $session[ $param ] ) && $cookie_at <= $session_at ) {
+					continue;
+				}
+				$merged[ $param ] = $cookie[ $param ];
+				if ( $cookie_at > 0 ) {
+					$merged[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] = $cookie_at;
+				}
 			}
 		}
 
-		$google = array();
+		// A Google id with no usable capture time, or older than 90 days, is
+		// demoted: it loses to any fresher id of another kind (an aged gclid can
+		// no longer be credited, 1.15.4 sent the fresher one) and, alone, is sent
+		// as before. 90 days is the longest Google conversion window we know of;
+		// not verified against Google's docs.
+		$oldest  = (int) round( microtime( true ) * 1000 ) - 90 * DAY_IN_SECONDS * 1000;
+		$present = array();
+		$fresh   = array();
 		foreach ( Aopy_Attribution::GOOGLE_CLICK_PARAMS as $param ) {
-			if ( isset( $merged[ $param ] ) ) {
-				$google[ $param ] = isset( $merged[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] ) ? (int) $merged[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] : 0;
+			if ( ! isset( $merged[ $param ] ) ) {
+				continue;
+			}
+			$present[] = $param;
+			$at        = isset( $merged[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] ) ? (int) $merged[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] : 0;
+			if ( $at >= $oldest ) {
+				$fresh[] = $param;
 			}
 		}
-		if ( count( $google ) > 1 ) {
-			// Newest wins; a tie goes to the first in GOOGLE_CLICK_PARAMS order.
-			// An explicit loop, not arsort(): PHP 7.4's sort is not stable.
-			$keep = null;
-			foreach ( $google as $param => $at ) {
-				if ( null === $keep || $at > $google[ $keep ] ) {
-					$keep = $param;
-				}
-			}
-			foreach ( array_keys( $google ) as $param ) {
+		$pool = empty( $fresh ) ? $present : $fresh;
+		$keep = empty( $pool ) ? null : $pool[0];
+		if ( null !== $keep ) {
+			foreach ( Aopy_Attribution::GOOGLE_CLICK_PARAMS as $param ) {
 				if ( $param !== $keep ) {
 					unset( $merged[ $param ], $merged[ Aopy_Attribution::CAPTURED_AT_KEY ][ $param ] );
 				}

@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.15.4
+Stable tag: 1.15.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,9 @@ Uninstalling deletes the plugin's own settings from your WordPress database, inc
 3. When Aopy rejects orders: the reason in plain words, how many items wait, and the button that sends them again.
 
 == Changelog ==
+
+= 1.15.5 =
+* Fix: when a Google ad click arrives with both a gclid and a gbraid, the order now carries the gclid, so Google Ads can credit the sale. A stronger Google click id (gclid, then gbraid, then wbraid) is kept over a weaker one from the same period; an id older than 90 days or with no time is used only when nothing fresher exists, and between two of the same kind the most recent wins.
 
 = 1.15.4 =
 * New: an "Automatic updates" row in the Aopy settings page turns automatic updates of this plugin on or off with one click.
